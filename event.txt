@@ -1,0 +1,4 @@
+event_id|nama|deskripsi|prodi|lokasi|start_date|end_date|status|pj_nim|pj_nama|pj_prodi|pj_fakultas
+EVT-001|AWS|AWS Sertif|D1|D1|2026-12-12T00:00:00|2026-12-14T00:00:00|Draft|003|Rafif|KA|FMIPA
+EVT-002|AWS|AWS sertifikat|FMIPA|D1|2026-11-20T00:00:00|2026-11-22T00:00:00|Draft|003|Rafif|KA|FMIPA
+EVT-003|AWS|AWS sosilaissai|FMIPA|D1|2026-11-19T00:00:00|2026-11-24T00:00:00|Draft|004|Tio|Sains Data|FMIPA

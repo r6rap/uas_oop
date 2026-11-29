@@ -1,0 +1,102 @@
+[
+  {
+    "reservasi_id": "RSV-001",
+    "event_id": "EVT-001",
+    "event": {
+      "event_id": "EVT-001",
+      "nama": "AWS",
+      "deskripsi": "AWS Sertif",
+      "prodi": "D1",
+      "lokasi": "D1",
+      "start_date": "2026-12-12T00:00:00",
+      "end_date": "2026-12-14T00:00:00",
+      "status": "Draft",
+      "penanggung_jawab": {
+        "nim": "003",
+        "nama": "Rafif",
+        "prodi": "KA",
+        "fakultas": "FMIPA"
+      }
+    },
+    "tanggal_reservasi": "2026-11-22T19:37:16.953485",
+    "status": "Cancelled",
+    "daftar_detail": [
+      {
+        "equipment_id": "EQP-001",
+        "quantity": 8
+      },
+      {
+        "equipment_id": "EQP-003",
+        "quantity": 1
+      }
+    ]
+  },
+  {
+    "reservasi_id": "RSV-002",
+    "event_id": "EVT-002",
+    "event": {
+      "event_id": "EVT-002",
+      "nama": "AWS",
+      "deskripsi": "AWS sertifikat",
+      "prodi": "FMIPA",
+      "lokasi": "D1",
+      "start_date": "2026-11-20T00:00:00",
+      "end_date": "2026-11-22T00:00:00",
+      "status": "Draft",
+      "penanggung_jawab": {
+        "nim": "003",
+        "nama": "Rafif",
+        "prodi": "KA",
+        "fakultas": "FMIPA"
+      }
+    },
+    "tanggal_reservasi": "2026-11-22T22:43:15.826727",
+    "status": "Completed",
+    "daftar_detail": [
+      {
+        "equipment_id": "EQP-002",
+        "quantity": 50
+      },
+      {
+        "equipment_id": "EQP-001",
+        "quantity": 3
+      }
+    ]
+  },
+  {
+    "reservasi_id": "RSV-003",
+    "event_id": "EVT-003",
+    "event": {
+      "event_id": "EVT-003",
+      "nama": "AWS",
+      "deskripsi": "AWS sosilaissai",
+      "prodi": "FMIPA",
+      "lokasi": "D1",
+      "start_date": "2026-11-19T00:00:00",
+      "end_date": "2026-11-24T00:00:00",
+      "status": "Draft",
+      "penanggung_jawab": {
+        "nim": "004",
+        "nama": "Tio",
+        "prodi": "Sains Data",
+        "fakultas": "FMIPA"
+      }
+    },
+    "tanggal_reservasi": "2026-11-23T10:52:46.648205",
+    "status": "Pending",
+    "daftar_detail": [
+      {
+        "equipment_id": "EQP-002",
+        "quantity": 50
+      },
+      {
+        "equipment_id": "EQP-001",
+        "quantity": 3
+      },
+      {
+        "equipment_id": "EQP-003",
+        "quantity": 1
+      }
+    ]
+  }
+]
