@@ -8,6 +8,7 @@ from models.gudang import Gudang
 from models.penanggung_jawab import PenanggungJawab
 from services.event_service import EventService
 from services.gudang_service import GudangService
+from services.penyerahan_service import PenyerahanService
 from services.reservasi_service import ReservasiService
 
 
@@ -177,6 +178,91 @@ class TestReservasiService(unittest.TestCase):
         reservasi = service_baru.cari_reservasi("RSV-001")
         self.assertEqual(reservasi.event.event_id, "EVT-001")
         self.assertEqual(reservasi.event.nama, "Seminar")
+
+
+class TestPenyerahanService(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.event_file = os.path.join(self.folder.name, "event.txt")
+        self.equipment_file = os.path.join(self.folder.name, "equipment.csv")
+        self.reservasi_file = os.path.join(self.folder.name, "reservasi.json")
+        self.penyerahan_file = os.path.join(
+            self.folder.name, "penyerahan.json"
+        )
+        self.pj = PenanggungJawab("123", "Ayu", "Informatika", "Teknik")
+        self.event_service = EventService(self.event_file)
+        self.event = self.event_service.buat_event(
+            "EVT-001", "Seminar", "", "Informatika", "Aula",
+            datetime(2026, 12, 1), datetime(2026, 12, 2), self.pj
+        )
+        self.gudang = Gudang("GDG-001", "Gedung A")
+        self.gudang_service = GudangService(
+            self.gudang, self.equipment_file
+        )
+        self.equipment = Equipment("EQP-001", "Kabel", "Kabel")
+        self.gudang_service.tambah_equipment(self.equipment, 3)
+        self.reservasi_service = ReservasiService(
+            self.gudang_service, self.event_service, self.reservasi_file
+        )
+        self.reservasi = self.reservasi_service.buat_reservasi(
+            "RSV-001", self.event, datetime.now()
+        )
+        self.service = PenyerahanService(
+            self.gudang_service, self.reservasi_service,
+            self.penyerahan_file
+        )
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_buat_tambah_detail_dan_ubah_status(self):
+        penyerahan = self.service.buat_penyerahan(
+            "PNY-001", self.reservasi, datetime(2026, 12, 1)
+        )
+        detail = self.service.tambah_detail(
+            "PNY-001", self.equipment, 2
+        )
+        self.service.ubah_status("PNY-001", "Delivered")
+
+        self.assertIs(self.service.cari_penyerahan("PNY-001"), penyerahan)
+        self.assertEqual(penyerahan.list_equipment, [detail])
+        self.assertEqual(penyerahan.status, "Delivered")
+
+    def test_penyerahan_dimuat_dengan_referensi_asli(self):
+        self.service.buat_penyerahan(
+            "PNY-001", self.reservasi, datetime(2026, 12, 1)
+        )
+        self.service.tambah_detail("PNY-001", self.equipment, 2)
+
+        service_baru = PenyerahanService(
+            self.gudang_service, self.reservasi_service,
+            self.penyerahan_file
+        )
+        penyerahan = service_baru.cari_penyerahan("PNY-001")
+        self.assertIs(penyerahan.reservasi, self.reservasi)
+        self.assertIs(
+            penyerahan.list_equipment[0].equipment, self.equipment
+        )
+        self.assertEqual(penyerahan.list_equipment[0].quantity, 2)
+
+    def test_equipment_tidak_aktif_ditolak(self):
+        penyerahan = self.service.buat_penyerahan(
+            "PNY-001", self.reservasi, datetime(2026, 12, 1)
+        )
+        self.equipment.status = "Maintenance"
+        with self.assertRaises(ValueError):
+            self.service.tambah_detail(
+                penyerahan.penyerahan_id, self.equipment, 1
+            )
+        self.assertEqual(penyerahan.list_equipment, [])
+
+    def test_equipment_di_luar_gudang_ditolak(self):
+        self.service.buat_penyerahan(
+            "PNY-001", self.reservasi, datetime(2026, 12, 1)
+        )
+        equipment_luar = Equipment("EQP-404", "Kursi", "Kursi")
+        with self.assertRaises(ValueError):
+            self.service.tambah_detail("PNY-001", equipment_luar, 1)
 
 
 class TestEventRescheduleRule(unittest.TestCase):

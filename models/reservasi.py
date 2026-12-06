@@ -1,6 +1,5 @@
 from models.detail_reservasi import DetailReservasi
 
-
 class Reservasi:
     status_tersedia = ["Pending", "Approved", "Rejected", "Cancelled", "Completed"]
 
