@@ -1,13 +1,21 @@
+from datetime import datetime
 from models.detail_reservasi import DetailReservasi
+from models.priority_queue import PRIORITAS_TINGKAT, validasi_prioritas
 
 class Reservasi:
-    status_tersedia = ["Pending", "Approved", "Rejected", "Cancelled", "Completed"]
+    status_tersedia = [
+        "Pending", "Approved", "Waitlisted", "Rejected", "Cancelled", "Completed"
+    ]
 
-    def __init__(self, reservasi_id, event, tanggal_reservasi, status="Pending"):
+    def __init__(
+        self, reservasi_id, event, tanggal_reservasi, status="Pending",
+        prioritas="Sedang"
+    ):
         self.reservasi_id = reservasi_id
         self.event = event
         self.tanggal_reservasi = tanggal_reservasi
         self.status = status
+        self.prioritas = validasi_prioritas(prioritas)
         self.daftar_detail = []
 
     def tambah_equipment(self, equipment, quantity):
@@ -39,6 +47,15 @@ class Reservasi:
 
     def ubah_status(self, status_baru):
         self.status = status_baru
+
+    def ubah_prioritas(self, prioritas_baru):
+        self.prioritas = validasi_prioritas(prioritas_baru)
+
+    def get_kunci_prioritas(self):
+        """Mengembalikan kunci prioritas: tingkat prioritas, event terdekat, lalu waktu reservasi."""
+        bobot = PRIORITAS_TINGKAT[self.prioritas]
+        tanggal_event = self.event.start_date if self.event is not None else datetime.max
+        return (bobot, tanggal_event, self.tanggal_reservasi)
 
     def list_event(self):
         self.event.lihat_event()
