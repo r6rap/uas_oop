@@ -11,7 +11,18 @@ class GudangService:
             raise ValueError("Data gudang tidak valid")
         self.gudang = gudang
         self.file_path = file_path
+        self._stok_listeners = []
         self.muat_equipment()
+
+    def tambah_stok_listener(self, callback):
+        """Mendaftarkan callback yang dipanggil saat stok equipment bertambah."""
+        if callback not in self._stok_listeners:
+            self._stok_listeners.append(callback)
+
+    def _beritahu_stok_bertambah(self, equipment, jumlah):
+        if jumlah > 0:
+            for listener in self._stok_listeners:
+                listener(equipment, jumlah)
 
     def muat_equipment(self):
         if not os.path.exists(self.file_path):
@@ -74,6 +85,7 @@ class GudangService:
     def tambah_equipment(self, equipment, stok):
         self.gudang.tambah_equipment(equipment, stok)
         self.simpan_equipment()
+        self._beritahu_stok_bertambah(equipment, stok)
 
     def cari_equipment(self, kata_kunci):
         return self.gudang.cari_equipment(kata_kunci)
@@ -92,6 +104,7 @@ class GudangService:
     def update_stok(self, equipment, jumlah):
         self.gudang.update_stok(equipment, jumlah)
         self.simpan_equipment()
+        self._beritahu_stok_bertambah(equipment, jumlah)
 
     def list_by_kategori(self, kategori):
         return self.gudang.list_equipment_by_kategori(kategori)

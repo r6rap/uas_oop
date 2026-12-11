@@ -5,6 +5,8 @@ from models.equipment_khusus import AudioEquipment, Furniture, VisualEquipment
 from models.event import Event
 from models.gudang import Gudang
 from models.penanggung_jawab import PenanggungJawab
+from models.penyerahan import Penyerahan
+from models.priority_queue import PriorityQueue
 from models.reservasi import Reservasi
 
 
@@ -141,6 +143,120 @@ class TestReservasi(unittest.TestCase):
         self.equipment.status = "Maintenance"
         with self.assertRaises(ValueError):
             self.reservasi.tambah_equipment(self.equipment, 1)
+
+    def test_status_waitlisted_tersedia(self):
+        self.assertIn("Waitlisted", Reservasi.status_tersedia)
+
+    def test_kunci_prioritas_dengan_dan_tanpa_event(self):
+        reservasi_tanpa_event = Reservasi("RSV-002", None, datetime(2026, 11, 1))
+        self.assertLess(
+            self.reservasi.get_kunci_prioritas(),
+            reservasi_tanpa_event.get_kunci_prioritas()
+        )
+
+    def test_prioritas_default_dan_validasi(self):
+        self.assertEqual(self.reservasi.prioritas, "Sedang")
+        self.reservasi.ubah_prioritas("tinggi")
+        self.assertEqual(self.reservasi.prioritas, "Tinggi")
+        with self.assertRaises(ValueError):
+            self.reservasi.ubah_prioritas("Darurat")
+
+
+class TestPriorityQueue(unittest.TestCase):
+    def setUp(self):
+        self.pj = PenanggungJawab("123", "Ayu", "Informatika", "Teknik")
+        self.event_jauh = Event(
+            "EVT-001", "Expo", "", "Informatika", "Aula",
+            datetime(2026, 12, 20), datetime(2026, 12, 21), self.pj
+        )
+        self.event_dekat = Event(
+            "EVT-002", "Seminar", "", "Informatika", "Aula",
+            datetime(2026, 12, 5), datetime(2026, 12, 6), self.pj
+        )
+
+    def test_urutan_event_terdekat_lalu_fifo(self):
+        pq = PriorityQueue()
+        r_jauh = Reservasi("RSV-001", self.event_jauh, datetime(2026, 11, 1, 9, 0))
+        r_dekat_kedua = Reservasi("RSV-002", self.event_dekat, datetime(2026, 11, 1, 10, 0))
+        r_dekat_pertama = Reservasi("RSV-003", self.event_dekat, datetime(2026, 11, 1, 8, 0))
+        pq.enqueue(r_jauh)
+        pq.enqueue(r_dekat_kedua)
+        pq.enqueue(r_dekat_pertama)
+
+        self.assertEqual(len(pq), 3)
+        self.assertIs(pq.peek(), r_dekat_pertama)
+        self.assertIs(pq.dequeue(), r_dekat_pertama)
+        self.assertIs(pq.dequeue(), r_dekat_kedua)
+        self.assertIs(pq.dequeue(), r_jauh)
+        self.assertTrue(pq.is_empty())
+
+    def test_dequeue_kosong_dan_peek_kosong(self):
+        pq = PriorityQueue()
+        self.assertIsNone(pq.peek())
+        with self.assertRaises(ValueError):
+            pq.dequeue()
+
+    def test_remove_to_list_dan_refresh_reschedule(self):
+        pq = PriorityQueue()
+        r1 = Reservasi("RSV-001", self.event_jauh, datetime(2026, 11, 1, 9, 0))
+        r2 = Reservasi("RSV-002", self.event_dekat, datetime(2026, 11, 1, 10, 0))
+        pq.enqueue(r1)
+        pq.enqueue(r2)
+
+        self.assertEqual(pq.to_list(), [r2, r1])
+        self.assertEqual(len(pq), 2)
+
+        self.event_jauh.reschedule(
+            datetime(2026, 12, 1), datetime(2026, 12, 2)
+        )
+        pq.refresh()
+        self.assertIs(pq.peek(), r1)
+        self.assertTrue(pq.remove(r1))
+        self.assertFalse(pq.remove(r1))
+        self.assertEqual(pq.to_list(), [r2])
+
+    def test_level_prioritas_tinggi_mengalahkan_event_dekat(self):
+        pq = PriorityQueue()
+        r_dekat_rendah = Reservasi(
+            "RSV-001", self.event_dekat, datetime(2026, 11, 1, 8, 0),
+            prioritas="Rendah"
+        )
+        r_jauh_tinggi = Reservasi(
+            "RSV-002", self.event_jauh, datetime(2026, 11, 1, 10, 0),
+            prioritas="Tinggi"
+        )
+        r_jauh_sedang = Reservasi(
+            "RSV-003", self.event_jauh, datetime(2026, 11, 1, 9, 0),
+            prioritas="Sedang"
+        )
+        pq.enqueue(r_dekat_rendah)
+        pq.enqueue(r_jauh_sedang)
+        pq.enqueue(r_jauh_tinggi)
+
+        self.assertEqual(
+            pq.to_list(),
+            [r_jauh_tinggi, r_jauh_sedang, r_dekat_rendah]
+        )
+
+
+class TestPenyerahan(unittest.TestCase):
+    def setUp(self):
+        self.pj = PenanggungJawab("123", "Ayu", "Informatika", "Teknik")
+        self.event = Event(
+            "EVT-001", "Seminar", "", "Informatika", "Aula",
+            datetime(2026, 12, 1), datetime(2026, 12, 2), self.pj
+        )
+        self.reservasi = Reservasi(
+            "RSV-001", self.event, datetime(2026, 11, 1), prioritas="Tinggi"
+        )
+
+    def test_penyerahan_mewarisi_dan_mengubah_prioritas(self):
+        penyerahan = Penyerahan(
+            "PNY-001", self.reservasi, datetime(2026, 11, 20)
+        )
+        self.assertEqual(penyerahan.prioritas, "Tinggi")
+        penyerahan.ubah_prioritas("rendah")
+        self.assertEqual(penyerahan.prioritas, "Rendah")
 
 
 class TestDetailReservasi(unittest.TestCase):

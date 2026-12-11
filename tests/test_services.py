@@ -277,3 +277,318 @@ class TestEventRescheduleRule(unittest.TestCase):
     def test_event_completed_tidak_bisa_reschedule(self):
         with self.assertRaises(ValueError):
             self.event.reschedule(datetime(2026, 12, 3), datetime(2026, 12, 4))
+
+
+class TestReservasiPriorityQueue(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.event_file = os.path.join(self.folder.name, "event.txt")
+        self.equipment_file = os.path.join(self.folder.name, "equipment.csv")
+        self.reservasi_file = os.path.join(self.folder.name, "reservasi.json")
+        self.pj = PenanggungJawab("123", "Ayu", "Informatika", "Teknik")
+        self.event_service = EventService(self.event_file)
+        self.gudang = Gudang("GDG-001", "Gedung A")
+        self.gudang_service = GudangService(
+            self.gudang, self.equipment_file
+        )
+        self.service = ReservasiService(
+            self.gudang_service, self.event_service, self.reservasi_file
+        )
+        self.kabel = Equipment("EQP-001", "Kabel", "Kabel HDMI")
+        self.proyektor = Equipment("EQP-002", "Proyektor", "Proyektor LCD")
+        self.gudang_service.tambah_equipment(self.kabel, 3)
+        self.gudang_service.tambah_equipment(self.proyektor, 1)
+
+        self.event_jauh = self.event_service.buat_event(
+            "EVT-001", "Expo", "", "Informatika", "Aula",
+            datetime(2026, 12, 20), datetime(2026, 12, 21), self.pj
+        )
+        self.event_dekat = self.event_service.buat_event(
+            "EVT-002", "Seminar", "", "Informatika", "Aula",
+            datetime(2026, 12, 5), datetime(2026, 12, 6), self.pj
+        )
+        self.event_tengah = self.event_service.buat_event(
+            "EVT-003", "Workshop", "", "Informatika", "Lab",
+            datetime(2026, 12, 10), datetime(2026, 12, 11), self.pj
+        )
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_antrean_pending_terurut_event_terdekat_lalu_fifo(self):
+        r1 = self.service.buat_reservasi(
+            "RSV-001", self.event_jauh, datetime(2026, 11, 1, 8, 0)
+        )
+        r2 = self.service.buat_reservasi(
+            "RSV-002", self.event_dekat, datetime(2026, 11, 1, 10, 0)
+        )
+        r3 = self.service.buat_reservasi(
+            "RSV-003", self.event_dekat, datetime(2026, 11, 1, 9, 0)
+        )
+        r4 = self.service.buat_reservasi(
+            "RSV-004", self.event_tengah, datetime(2026, 11, 1, 7, 0)
+        )
+
+        self.assertEqual(
+            self.service.lihat_antrean_prioritas(False),
+            [r3, r2, r4, r1]
+        )
+        self.assertIs(self.service.reservasi_prioritas_teratas(), r3)
+
+    def test_reschedule_memperbarui_urutan_antrean(self):
+        r_jauh = self.service.buat_reservasi(
+            "RSV-001", self.event_jauh, datetime(2026, 11, 1, 8, 0)
+        )
+        r_dekat = self.service.buat_reservasi(
+            "RSV-002", self.event_dekat, datetime(2026, 11, 1, 9, 0)
+        )
+        self.event_jauh.reschedule(
+            datetime(2026, 12, 1), datetime(2026, 12, 2)
+        )
+        self.assertEqual(
+            self.service.lihat_antrean_prioritas(False),
+            [r_jauh, r_dekat]
+        )
+
+    def test_proses_antrean_berikutnya_dan_waitlist_saat_stok_kurang(self):
+        r_jauh = self.service.buat_reservasi(
+            "RSV-001", self.event_jauh, datetime(2026, 11, 1, 8, 0)
+        )
+        self.service.tambah_detail("RSV-001", self.kabel, 2)
+
+        r_dekat = self.service.buat_reservasi(
+            "RSV-002", self.event_dekat, datetime(2026, 11, 1, 9, 0)
+        )
+        self.service.tambah_detail("RSV-002", self.kabel, 2)
+
+        hasil_1 = self.service.proses_antrean_berikutnya()
+        self.assertIs(hasil_1, r_dekat)
+        self.assertEqual(r_dekat.status, "Approved")
+        self.assertEqual(self.gudang.daftar_equipment[self.kabel], 1)
+
+        hasil_2 = self.service.proses_antrean_berikutnya()
+        self.assertIs(hasil_2, r_jauh)
+        self.assertEqual(r_jauh.status, "Waitlisted")
+        self.assertEqual(self.service.lihat_waitlist(False), [r_jauh])
+        self.assertEqual(self.service.lihat_antrean_prioritas(False), [])
+
+        with self.assertRaises(ValueError):
+            self.service.proses_antrean_berikutnya()
+
+    def test_proses_semua_antrean_cegah_starvation_dan_izinkan_item_lain(self):
+        r_dekat = self.service.buat_reservasi(
+            "RSV-001", self.event_dekat, datetime(2026, 11, 1, 9, 0)
+        )
+        self.service.tambah_detail("RSV-001", self.kabel, 5)
+
+        r_tengah = self.service.buat_reservasi(
+            "RSV-002", self.event_tengah, datetime(2026, 11, 1, 8, 0)
+        )
+        self.service.tambah_detail("RSV-002", self.kabel, 2)
+
+        r_jauh = self.service.buat_reservasi(
+            "RSV-003", self.event_jauh, datetime(2026, 11, 1, 7, 0)
+        )
+        self.service.tambah_detail("RSV-003", self.proyektor, 1)
+
+        self.service.proses_semua_antrean()
+        self.assertEqual(r_dekat.status, "Waitlisted")
+        self.assertEqual(r_tengah.status, "Waitlisted")
+        self.assertEqual(r_jauh.status, "Approved")
+        self.assertEqual(self.gudang.daftar_equipment[self.kabel], 3)
+        self.assertEqual(self.gudang.daftar_equipment[self.proyektor], 0)
+
+    def test_waitlist_otomatis_approved_saat_reservasi_selesai_atau_batal(self):
+        r_aktif = self.service.buat_reservasi(
+            "RSV-001", self.event_dekat, datetime(2026, 11, 1, 8, 0)
+        )
+        self.service.tambah_detail("RSV-001", self.kabel, 3)
+
+        r_tunggu_1 = self.service.buat_reservasi(
+            "RSV-002", self.event_tengah, datetime(2026, 11, 1, 9, 0)
+        )
+        self.service.tambah_detail("RSV-002", self.kabel, 2)
+
+        r_tunggu_2 = self.service.buat_reservasi(
+            "RSV-003", self.event_jauh, datetime(2026, 11, 1, 10, 0)
+        )
+        self.service.tambah_detail("RSV-003", self.kabel, 2)
+
+        self.service.proses_semua_antrean()
+        self.assertEqual(r_aktif.status, "Approved")
+        self.assertEqual(r_tunggu_1.status, "Waitlisted")
+        self.assertEqual(r_tunggu_2.status, "Waitlisted")
+
+        self.service.ubah_status("RSV-001", "Completed")
+        self.assertEqual(r_tunggu_1.status, "Approved")
+        self.assertEqual(r_tunggu_2.status, "Waitlisted")
+        self.assertEqual(self.gudang.daftar_equipment[self.kabel], 1)
+
+        self.service.batalkan_reservasi("RSV-002")
+        self.assertEqual(r_tunggu_2.status, "Approved")
+        self.assertEqual(self.gudang.daftar_equipment[self.kabel], 1)
+        self.assertEqual(self.service.lihat_waitlist(False), [])
+
+    def test_waitlist_otomatis_approved_saat_stok_gudang_bertambah(self):
+        r_tunggu = self.service.buat_reservasi(
+            "RSV-001", self.event_dekat, datetime(2026, 11, 1, 8, 0)
+        )
+        self.service.tambah_detail("RSV-001", self.kabel, 5)
+        self.service.ajukan_persetujuan("RSV-001")
+        self.assertEqual(r_tunggu.status, "Waitlisted")
+
+        self.gudang_service.update_stok(self.kabel, 2)
+        self.assertEqual(r_tunggu.status, "Approved")
+        self.assertEqual(self.gudang.daftar_equipment[self.kabel], 0)
+
+    def test_waitlist_dibatalkan_membuka_blokir_waitlist_berikutnya(self):
+        r_prioritas = self.service.buat_reservasi(
+            "RSV-001", self.event_dekat, datetime(2026, 11, 1, 8, 0)
+        )
+        self.service.tambah_detail("RSV-001", self.kabel, 5)
+
+        r_berikutnya = self.service.buat_reservasi(
+            "RSV-002", self.event_jauh, datetime(2026, 11, 1, 9, 0)
+        )
+        self.service.tambah_detail("RSV-002", self.kabel, 2)
+
+        self.service.proses_semua_antrean()
+        self.assertEqual(r_prioritas.status, "Waitlisted")
+        self.assertEqual(r_berikutnya.status, "Waitlisted")
+
+        self.service.batalkan_reservasi("RSV-001")
+        self.assertEqual(r_berikutnya.status, "Approved")
+        self.assertEqual(self.gudang.daftar_equipment[self.kabel], 1)
+
+    def test_antrean_dan_waitlist_dimuat_ulang_dari_json(self):
+        self.service.buat_reservasi(
+            "RSV-001", self.event_jauh, datetime(2026, 11, 1, 8, 0)
+        )
+        self.service.tambah_detail("RSV-001", self.kabel, 5)
+        self.service.ajukan_persetujuan("RSV-001")
+
+        self.service.buat_reservasi(
+            "RSV-002", self.event_dekat, datetime(2026, 11, 1, 9, 0)
+        )
+
+        gudang_baru = Gudang("GDG-001", "Gedung A")
+        gudang_service_baru = GudangService(gudang_baru, self.equipment_file)
+        event_service_baru = EventService(self.event_file)
+        service_baru = ReservasiService(
+            gudang_service_baru, event_service_baru, self.reservasi_file
+        )
+
+        self.assertEqual(
+            [r.reservasi_id for r in service_baru.lihat_antrean_prioritas(False)],
+            ["RSV-002"]
+        )
+        self.assertEqual(
+            [r.reservasi_id for r in service_baru.lihat_waitlist(False)],
+            ["RSV-001"]
+        )
+
+    def test_level_prioritas_mengalahkan_tanggal_event_dan_bisa_diubah(self):
+        r_dekat_sedang = self.service.buat_reservasi(
+            "RSV-001", self.event_dekat, datetime(2026, 11, 1, 8, 0),
+            prioritas="Sedang"
+        )
+        r_jauh_tinggi = self.service.buat_reservasi(
+            "RSV-002", self.event_jauh, datetime(2026, 11, 1, 9, 0),
+            prioritas="Tinggi"
+        )
+        r_tengah_rendah = self.service.buat_reservasi(
+            "RSV-003", self.event_tengah, datetime(2026, 11, 1, 7, 0),
+            prioritas="Rendah"
+        )
+
+        self.assertEqual(
+            self.service.lihat_antrean_prioritas(False),
+            [r_jauh_tinggi, r_dekat_sedang, r_tengah_rendah]
+        )
+
+        self.service.ubah_prioritas("RSV-003", "Tinggi")
+        self.assertEqual(
+            self.service.lihat_antrean_prioritas(False),
+            [r_tengah_rendah, r_jauh_tinggi, r_dekat_sedang]
+        )
+
+
+class TestPenyerahanPriorityQueue(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.event_file = os.path.join(self.folder.name, "event.txt")
+        self.equipment_file = os.path.join(self.folder.name, "equipment.csv")
+        self.reservasi_file = os.path.join(self.folder.name, "reservasi.json")
+        self.penyerahan_file = os.path.join(
+            self.folder.name, "penyerahan.json"
+        )
+        self.pj = PenanggungJawab("123", "Ayu", "Informatika", "Teknik")
+        self.event_service = EventService(self.event_file)
+        self.gudang = Gudang("GDG-001", "Gedung A")
+        self.gudang_service = GudangService(self.gudang, self.equipment_file)
+        self.reservasi_service = ReservasiService(
+            self.gudang_service, self.event_service, self.reservasi_file
+        )
+        self.service = PenyerahanService(
+            self.gudang_service, self.reservasi_service, self.penyerahan_file
+        )
+        self.event_dekat = self.event_service.buat_event(
+            "EVT-001", "Seminar", "", "Informatika", "Aula",
+            datetime(2026, 12, 5), datetime(2026, 12, 6), self.pj
+        )
+        self.event_jauh = self.event_service.buat_event(
+            "EVT-002", "Expo", "", "Informatika", "Aula",
+            datetime(2026, 12, 20), datetime(2026, 12, 21), self.pj
+        )
+        self.r_dekat = self.reservasi_service.buat_reservasi(
+            "RSV-001", self.event_dekat, datetime(2026, 11, 1, 8, 0),
+            prioritas="Sedang"
+        )
+        self.r_jauh = self.reservasi_service.buat_reservasi(
+            "RSV-002", self.event_jauh, datetime(2026, 11, 1, 9, 0),
+            prioritas="Tinggi"
+        )
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_antrean_penyerahan_prioritas_dan_proses(self):
+        p_sedang = self.service.buat_penyerahan(
+            "PNY-001", self.r_dekat, datetime(2026, 11, 10, 8, 0)
+        )
+        p_tinggi = self.service.buat_penyerahan(
+            "PNY-002", self.r_jauh, datetime(2026, 11, 10, 9, 0)
+        )
+        self.assertEqual(
+            self.service.lihat_antrean_penyerahan(False),
+            [p_tinggi, p_sedang]
+        )
+        self.assertIs(self.service.penyerahan_prioritas_teratas(), p_tinggi)
+
+        diproses = self.service.proses_penyerahan_berikutnya()
+        self.assertIs(diproses, p_tinggi)
+        self.assertEqual(p_tinggi.status, "Delivered")
+        self.assertEqual(
+            self.service.lihat_antrean_penyerahan(False),
+            [p_sedang]
+        )
+
+    def test_ubah_prioritas_dan_muat_ulang_penyerahan(self):
+        p1 = self.service.buat_penyerahan(
+            "PNY-001", self.r_dekat, datetime(2026, 11, 10, 8, 0),
+            prioritas="Rendah"
+        )
+        p2 = self.service.buat_penyerahan(
+            "PNY-002", self.r_jauh, datetime(2026, 11, 10, 9, 0),
+            prioritas="Sedang"
+        )
+        self.service.ubah_prioritas("PNY-001", "Tinggi")
+
+        service_baru = PenyerahanService(
+            self.gudang_service, self.reservasi_service, self.penyerahan_file
+        )
+        antrean = service_baru.lihat_antrean_penyerahan(False)
+        self.assertEqual([p.penyerahan_id for p in antrean], ["PNY-001", "PNY-002"])
+        self.assertEqual(antrean[0].prioritas, "Tinggi")
+        self.assertEqual(p1.prioritas, "Tinggi")
+        self.assertEqual(p2.prioritas, "Sedang")
