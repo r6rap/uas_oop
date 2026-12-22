@@ -1,65 +1,52 @@
-from datetime import datetime
 from models.detail_reservasi import DetailReservasi
-from models.priority_queue import PRIORITAS_TINGKAT, validasi_prioritas
+
 
 class Reservasi:
-    status_tersedia = [
-        "Pending", "Approved", "Waitlisted", "Rejected", "Cancelled", "Completed"
-    ]
+    status_reservasi = ["Pending", "Approved", "Rejected", "Cancelled", "Completed"]
 
-    def __init__(
-        self, reservasi_id, event, tanggal_reservasi, status="Pending",
-        prioritas="Sedang"
-    ):
+    def __init__(self, reservasi_id, event, tanggal_reservasi, status="Pending"):
         self.reservasi_id = reservasi_id
         self.event = event
         self.tanggal_reservasi = tanggal_reservasi
         self.status = status
-        self.prioritas = validasi_prioritas(prioritas)
-        self.daftar_detail = []
+        self.detail_items = []
 
-    def tambah_equipment(self, equipment, quantity):
-        if equipment.status != "Active":
-            raise ValueError("Equipment tidak aktif dan tidak bisa direservasi")
-        if quantity <= 0:
-            raise ValueError("Quantity harus lebih dari 0")
-        for detail in self.daftar_detail:
-            if detail.equipment == equipment:
-                detail.update_quantity(detail.quantity + quantity)
-                return detail
-        detail = DetailReservasi(equipment, quantity)
-        self.daftar_detail.append(detail)
+    def ubah_status(self, new_status):
+        if new_status not in self.status_reservasi:
+            raise ValueError("status reservasi tidak valid")
+        self.status = new_status
+
+    def tambah_equipment(self, equipment, jumlah):
+        if equipment.status in ["Inactive", "Maintenance"]:
+            raise ValueError(
+                f"equipment '{equipment.nama}' berstatus {equipment.status} dan tidak bisa direservasi"
+            )
+        if jumlah <= 0:
+            raise ValueError("jumlah equipment harus lebih dari 0")
+
+        for item in self.detail_items:
+            if item.equipment.equipment_id == equipment.equipment_id:
+                item.update_qty(item.jumlah + jumlah)
+                return item
+
+        detail = DetailReservasi(equipment, jumlah)
+        self.detail_items.append(detail)
         return detail
 
-    def hapus_equipment(self, equipment):
-        for detail in self.daftar_detail:
-            if detail.equipment == equipment:
-                self.daftar_detail.remove(detail)
-                return
-        raise ValueError("Equipment tidak ditemukan di reservasi")
+    def ubah_jumlah_equipment(self, equipment_id, new_qty):
+        for item in self.detail_items:
+            if item.equipment.equipment_id == equipment_id:
+                item.update_qty(new_qty)
+                return item
+        raise ValueError("equipment tidak ditemukan dalam reservasi ini")
 
-    def update_equipment(self, equipment, quantity_baru):
-        for detail in self.daftar_detail:
-            if detail.equipment == equipment:
-                detail.update_quantity(quantity_baru)
-                return
-        raise ValueError("Equipment tidak ditemukan di reservasi")
+    def hapus_equipment(self, equipment_id):
+        for item in self.detail_items:
+            if item.equipment.equipment_id == equipment_id:
+                self.detail_items.remove(item)
+                return True
+        raise ValueError("equipment tidak ditemukan dalam reservasi ini")
 
-    def ubah_status(self, status_baru):
-        self.status = status_baru
-
-    def ubah_prioritas(self, prioritas_baru):
-        self.prioritas = validasi_prioritas(prioritas_baru)
-
-    def get_kunci_prioritas(self):
-        """Mengembalikan kunci prioritas: tingkat prioritas, event terdekat, lalu waktu reservasi."""
-        bobot = PRIORITAS_TINGKAT[self.prioritas]
-        tanggal_event = self.event.start_date if self.event is not None else datetime.max
-        return (bobot, tanggal_event, self.tanggal_reservasi)
-
-    def list_event(self):
-        self.event.lihat_event()
-
-    def list_equipment(self):
-        for detail in self.daftar_detail:
-            print(f"{detail.equipment.nama} - {detail.quantity}")
+    def hitung_bobot_kerugian(self):
+        total_kerugian = sum(item.jumlah * item.equipment.bobot for item in self.detail_items)
+        return self.event.bobot_prioritas + total_kerugian

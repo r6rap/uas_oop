@@ -1,0 +1,26 @@
+[
+    {
+        "equipment_id": 1,
+        "nama": "Mic Wireless",
+        "kategori": "Umum",
+        "stok_total": 5,
+        "status": "Active",
+        "bobot": 3
+    },
+    {
+        "equipment_id": 2,
+        "nama": "Proyektor",
+        "kategori": "Umum",
+        "stok_total": 3,
+        "status": "Active",
+        "bobot": 5
+    },
+    {
+        "equipment_id": 3,
+        "nama": "Kursi Lipat",
+        "kategori": "Umum",
+        "stok_total": 50,
+        "status": "Active",
+        "bobot": 1
+    }
+]

@@ -1,4 +1,5 @@
 equipment_id,nama,deskripsi,status,kategori,nilai_khusus,stok
-EQP-001,Mic,Mic bluetooth,Active,Audio,Bluetooth,9
+EQP-001,Mic,Mic bluetooth,Active,Audio,Bluetooth,1
 EQP-002,Kursi,Kursi empuk,Active,Furniture,Besi,100
-EQP-003,Proyektor,Proyektor 30inc,Active,Visual,30inc,5
+EQP-003,Proyektor,Proyektor 30inc,Active,Visual,30inc,3
+EQP-004,meja,meja 60x40,Active,Umum,,50

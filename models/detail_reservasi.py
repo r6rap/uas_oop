@@ -1,11 +1,11 @@
 class DetailReservasi:
-    def __init__(self, equipment, quantity):
-        if quantity <= 0:
-            raise ValueError("Quantity harus lebih dari 0")
+    def __init__(self, equipment, jumlah):
+        if jumlah <= 0:
+            raise ValueError("Jumlah equipment harus lebih dari 0")
         self.equipment = equipment
-        self.quantity = quantity
+        self.jumlah = jumlah
 
-    def update_quantity(self, quantity_baru):
-        if quantity_baru <= 0:
-            raise ValueError("Quantity harus lebih dari 0")
-        self.quantity = quantity_baru
+    def update_qty(self, new_qty):
+        if new_qty <= 0:
+            raise ValueError("Jumlah equipment harus lebih dari 0")
+        self.jumlah = new_qty

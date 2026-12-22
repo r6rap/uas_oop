@@ -1,495 +1,163 @@
 from datetime import datetime
-import sys
+
 from models.equipment import Equipment
-from models.equipment_khusus import AudioEquipment, Furniture, VisualEquipment
-from models.gudang import Gudang
-from models.penanggung_jawab import PenanggungJawab
-from services.event_service import EventService
+from models.event import Event
+from services.denda_service import DendaService
 from services.gudang_service import GudangService
+from services.laporan_service import LaporanService
+from services.pengembalian_service import PengembalianService
 from services.penyerahan_service import PenyerahanService
+from services.penyimpanan_service import GudangStorage  # sesuaikan jika beda file
 from services.reservasi_service import ReservasiService
-from utils.helper import cetak_judul, generate_id, input_angka, validasi_tanggal
 
 
-def input_tanggal(pesan):
-    while True:
-        tanggal = validasi_tanggal(input(pesan))
-        if tanggal is not None:
-            return tanggal
-        print("Format tanggal harus dd-mm-yyyy")
-
-def kelola_event(event_service, penanggung_jawab, nomor_event):
-    while True:
-        cetak_judul("Kelola Event")
-        print("1. Buat event")
-        print("2. Lihat event")
-        print("3. Ubah event")
-        print("4. Hapus event")
-        print("0. Kembali")
-        pilihan = input_angka("Pilih menu: ")
-        if pilihan == 0:
-            return nomor_event, penanggung_jawab
-        if pilihan == 1:
-            if penanggung_jawab is None:
-                nim = input("NIM penanggung jawab: ")
-                nama_pj = input("Nama penanggung jawab: ")
-                prodi_pj = input("Prodi penanggung jawab: ")
-                fakultas_pj = input("Fakultas penanggung jawab: ")
-                penanggung_jawab = PenanggungJawab(
-                    nim, nama_pj, prodi_pj, fakultas_pj
-                )
-            nama = input("Nama event: ")
-            deskripsi = input("Deskripsi: ")
-            prodi = input("Prodi: ")
-            lokasi = input("Lokasi: ")
-            start_date = input_tanggal("Tanggal mulai dd-mm-yyyy: ")
-            end_date = input_tanggal("Tanggal selesai dd-mm-yyyy: ")
-            try:
-                event_id = generate_id("EVT", nomor_event)
-                while event_service.cari_event(event_id) is not None:
-                    nomor_event += 1
-                    event_id = generate_id("EVT", nomor_event)
-                event_service.buat_event(
-                    event_id, nama, deskripsi, prodi, lokasi, start_date,
-                    end_date, penanggung_jawab
-                )
-                nomor_event += 1
-                print("Event berhasil dibuat")
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 2:
-            daftar_event = event_service.list_event()
-            if len(daftar_event) == 0:
-                print("Data tidak ditemukan")
-        elif pilihan == 3:
-            event_id = input("ID event: ")
-            nama = input("Nama baru, kosongkan jika tetap: ")
-            deskripsi = input("Deskripsi baru, kosongkan jika tetap: ")
-            prodi = input("Prodi baru, kosongkan jika tetap: ")
-            lokasi = input("Lokasi baru, kosongkan jika tetap: ")
-            try:
-                event_service.update_event(
-                    event_id, nama or None, deskripsi or None,
-                    prodi or None, lokasi or None
-                )
-                print("Event berhasil diubah")
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 4:
-            try:
-                event_service.hapus_event(input("ID event: "))
-                print("Event berhasil dihapus")
-            except ValueError as kesalahan:
-                print(kesalahan)
-        else:
-            print("Pilihan tidak tersedia")
-
-
-def kelola_gudang(gudang_service, nomor_equipment):
-    while True:
-        cetak_judul("Kelola Gudang")
-        print("1. Tambah equipment")
-        print("2. Lihat equipment")
-        print("3. Cari equipment")
-        print("4. Ubah stok")
-        print("0. Kembali")
-        pilihan = input_angka("Pilih menu: ")
-        if pilihan == 0:
-            return nomor_equipment
-        if pilihan == 1:
-            nama = input("Nama equipment: ")
-            deskripsi = input("Deskripsi: ")
-            print("1. Umum")
-            print("2. Audio")
-            print("3. Visual")
-            print("4. Furniture")
-            kategori = input_angka("Pilih kategori: ")
-            equipment_id = generate_id("EQP", nomor_equipment)
-            while gudang_service.cari_equipment_id(equipment_id) is not None:
-                nomor_equipment += 1
-                equipment_id = generate_id("EQP", nomor_equipment)
-            if kategori == 2:
-                equipment = AudioEquipment(
-                    equipment_id, nama, deskripsi, input("Tipe perangkat: ")
-                )
-            elif kategori == 3:
-                equipment = VisualEquipment(
-                    equipment_id, nama, deskripsi, input("Ukuran layar: ")
-                )
-            elif kategori == 4:
-                equipment = Furniture(
-                    equipment_id, nama, deskripsi, input("Material: ")
-                )
-            elif kategori == 1:
-                equipment = Equipment(equipment_id, nama, deskripsi)
-            else:
-                print("Pilihan tidak tersedia")
-                continue
-            stok = input_angka("Stok awal: ")
-            try:
-                gudang_service.tambah_equipment(equipment, stok)
-                nomor_equipment += 1
-                print("Equipment berhasil ditambahkan")
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 2:
-            daftar = gudang_service.list_equipment()
-            if len(daftar) == 0:
-                print("Data tidak ditemukan")
-        elif pilihan == 3:
-            hasil = gudang_service.cari_equipment(input("Kata kunci: "))
-            for equipment in hasil:
-                print(equipment.get_detail())
-        elif pilihan == 4:
-            hasil = gudang_service.cari_equipment(input("Nama equipment: "))
-            if len(hasil) == 0:
-                print("Data tidak ditemukan")
-            else:
-                for i, equipment in enumerate(hasil):
-                    print(f"{i + 1}. {equipment.equipment_id} - {equipment.nama}")
-                nomor = input_angka("Pilih equipment: ")
-                if nomor < 1 or nomor > len(hasil):
-                    print("Pilihan tidak tersedia")
-                else:
-                    jumlah = input_angka("Jumlah perubahan stok: ")
-                    try:
-                        gudang_service.update_stok(hasil[nomor - 1], jumlah)
-                        print("Stok berhasil diubah")
-                    except ValueError as kesalahan:
-                        print(kesalahan)
-        else:
-            print("Pilihan tidak tersedia")
-
-
-def pilih_event(event_service):
-    daftar_event = event_service.list_event()
-    if len(daftar_event) == 0:
-        print("Data tidak ditemukan")
-        return None
-    for event in daftar_event:
-        print(f"{event.event_id} - {event.nama}")
-    event_id = input("ID event: ")
-    event = event_service.cari_event(event_id)
-    if event is None:
-        print("Data tidak ditemukan")
-    return event
-
-
-def pilih_equipment(gudang_service):
-    equipment_list = gudang_service.list_equipment()
-    if len(equipment_list) == 0:
-        print("Data tidak ditemukan")
-        return None
-    kata_kunci = input("Kata kunci nama equipment: ")
-    hasil = gudang_service.cari_equipment(kata_kunci)
-    if len(hasil) == 0:
-        print("Data tidak ditemukan")
-        return None
-    for i, equipment in enumerate(hasil):
-        print(f"{i + 1}. {equipment.equipment_id} - {equipment.nama}")
-    nomor = input_angka("Pilih equipment: ")
-    if nomor < 1 or nomor > len(hasil):
-        print("Pilihan tidak tersedia")
-        return None
-    return hasil[nomor - 1]
-
-
-def kelola_reservasi(reservasi_service, event_service, gudang_service,
-                     nomor_reservasi):
-    while True:
-        cetak_judul("Kelola Reservasi")
-        print("1. Buat reservasi")
-        print("2. Lihat reservasi")
-        print("3. Tambah equipment")
-        print("4. Setujui reservasi")
-        print("5. Batalkan reservasi")
-        print("6. Tandai selesai")
-        print("7. Lihat antrean prioritas")
-        print("8. Lihat waitlist")
-        print("9. Proses antrean prioritas berikutnya")
-        print("10. Proses semua antrean prioritas")
-        print("11. Ajukan persetujuan (auto waitlist)")
-        print("12. Proses waitlist")
-        print("13. Ubah prioritas reservasi")
-        print("0. Kembali")
-        pilihan = input_angka("Pilih menu: ")
-        if pilihan == 0:
-            return nomor_reservasi
-        if pilihan == 1:
-            event = pilih_event(event_service)
-            if event is not None:
-                prioritas = (
-                    input("Prioritas (Tinggi/Sedang/Rendah, kosongkan=Sedang): ").strip()
-                    or "Sedang"
-                )
-                reservasi_id = generate_id("RSV", nomor_reservasi)
-                while reservasi_service.cari_reservasi(reservasi_id) is not None:
-                    nomor_reservasi += 1
-                    reservasi_id = generate_id("RSV", nomor_reservasi)
-                try:
-                    reservasi_service.buat_reservasi(
-                        reservasi_id, event, datetime.now(), prioritas=prioritas
-                    )
-                    nomor_reservasi += 1
-                    print(
-                        f"Reservasi berhasil dibuat dengan ID {reservasi_id} "
-                        f"(Prioritas: {prioritas})"
-                    )
-                except ValueError as kesalahan:
-                    print(kesalahan)
-        elif pilihan == 2:
-            daftar = reservasi_service.list_reservasi()
-            if len(daftar) == 0:
-                print("Data tidak ditemukan")
-        elif pilihan == 3:
-            reservasi_id = input("ID reservasi: ")
-            equipment = pilih_equipment(gudang_service)
-            if equipment is None:
-                continue
-            quantity = input_angka("Quantity: ")
-            try:
-                reservasi_service.tambah_detail(
-                    reservasi_id, equipment, quantity
-                )
-                print("Equipment berhasil ditambahkan")
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 4:
-            try:
-                reservasi_service.ubah_status(
-                    input("ID reservasi: "), "Approved"
-                )
-                print("Reservasi berhasil disetujui")
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 5:
-            try:
-                reservasi_service.batalkan_reservasi(input("ID reservasi: "))
-                print("Reservasi berhasil dibatalkan")
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 6:
-            try:
-                reservasi_service.ubah_status(
-                    input("ID reservasi: "), "Completed"
-                )
-                print("Reservasi ditandai selesai")
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 7:
-            daftar = reservasi_service.lihat_antrean_prioritas()
-            if len(daftar) == 0:
-                print("Antrean prioritas kosong")
-        elif pilihan == 8:
-            daftar = reservasi_service.lihat_waitlist()
-            if len(daftar) == 0:
-                print("Waitlist kosong")
-        elif pilihan == 9:
-            try:
-                reservasi = reservasi_service.proses_antrean_berikutnya()
-                print(
-                    f"Reservasi {reservasi.reservasi_id} diproses "
-                    f"dengan status {reservasi.status}"
-                )
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 10:
-            try:
-                hasil = reservasi_service.proses_semua_antrean()
-                if len(hasil) == 0:
-                    print("Antrean prioritas kosong")
-                else:
-                    for reservasi in hasil:
-                        print(
-                            f"{reservasi.reservasi_id} - "
-                            f"{reservasi.event.nama} -> {reservasi.status}"
-                        )
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 11:
-            try:
-                reservasi = reservasi_service.ajukan_persetujuan(
-                    input("ID reservasi: ")
-                )
-                print(
-                    f"Reservasi {reservasi.reservasi_id} berstatus "
-                    f"{reservasi.status}"
-                )
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 12:
-            dipromosikan = reservasi_service.proses_waitlist()
-            if len(dipromosikan) == 0:
-                print("Tidak ada waitlist yang dapat dipromosikan")
-            else:
-                for reservasi in dipromosikan:
-                    print(
-                        f"Waitlist dipromosikan: {reservasi.reservasi_id} - "
-                        f"{reservasi.event.nama} -> {reservasi.status}"
-                    )
-        elif pilihan == 13:
-            try:
-                reservasi = reservasi_service.ubah_prioritas(
-                    input("ID reservasi: "),
-                    input("Prioritas baru (Tinggi/Sedang/Rendah): ")
-                )
-                print(
-                    f"Prioritas {reservasi.reservasi_id} diubah menjadi "
-                    f"{reservasi.prioritas}"
-                )
-            except ValueError as kesalahan:
-                print(kesalahan)
-        else:
-            print("Pilihan tidak tersedia")
-
-
-def kelola_penyerahan(penyerahan_service, reservasi_service, gudang_service,
-                      nomor_penyerahan):
-    while True:
-        cetak_judul("Kelola Penyerahan")
-        print("1. Buat penyerahan")
-        print("2. Lihat penyerahan")
-        print("3. Tambah equipment penyerahan")
-        print("4. Lihat antrean prioritas penyerahan")
-        print("5. Proses penyerahan prioritas teratas")
-        print("6. Ubah prioritas penyerahan")
-        print("7. Ubah status penyerahan")
-        print("0. Kembali")
-        pilihan = input_angka("Pilih menu: ")
-        if pilihan == 0:
-            return nomor_penyerahan
-        if pilihan == 1:
-            daftar_reservasi = reservasi_service.list_reservasi()
-            if len(daftar_reservasi) == 0:
-                print("Data reservasi kosong")
-                continue
-            reservasi = reservasi_service.cari_reservasi(input("ID reservasi: "))
-            if reservasi is None:
-                print("Data tidak ditemukan")
-                continue
-            prioritas_input = input(
-                "Prioritas (Tinggi/Sedang/Rendah, kosongkan=ikuti reservasi): "
-            ).strip()
-            prioritas = prioritas_input or None
-            penyerahan_id = generate_id("PNY", nomor_penyerahan)
-            while penyerahan_service.cari_penyerahan(penyerahan_id) is not None:
-                nomor_penyerahan += 1
-                penyerahan_id = generate_id("PNY", nomor_penyerahan)
-            try:
-                penyerahan = penyerahan_service.buat_penyerahan(
-                    penyerahan_id, reservasi, datetime.now(), prioritas=prioritas
-                )
-                nomor_penyerahan += 1
-                print(
-                    f"Penyerahan berhasil dibuat dengan ID {penyerahan_id} "
-                    f"(Prioritas: {penyerahan.prioritas})"
-                )
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 2:
-            daftar = penyerahan_service.list_penyerahan()
-            if len(daftar) == 0:
-                print("Data tidak ditemukan")
-        elif pilihan == 3:
-            penyerahan_id = input("ID penyerahan: ")
-            equipment = pilih_equipment(gudang_service)
-            if equipment is None:
-                continue
-            quantity = input_angka("Quantity: ")
-            try:
-                penyerahan_service.tambah_detail(
-                    penyerahan_id, equipment, quantity
-                )
-                print("Equipment penyerahan berhasil ditambahkan")
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 4:
-            daftar = penyerahan_service.lihat_antrean_penyerahan()
-            if len(daftar) == 0:
-                print("Antrean penyerahan kosong")
-        elif pilihan == 5:
-            try:
-                penyerahan = penyerahan_service.proses_penyerahan_berikutnya()
-                print(
-                    f"Penyerahan {penyerahan.penyerahan_id} diproses "
-                    f"dengan status {penyerahan.status}"
-                )
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 6:
-            try:
-                penyerahan = penyerahan_service.ubah_prioritas(
-                    input("ID penyerahan: "),
-                    input("Prioritas baru (Tinggi/Sedang/Rendah): ")
-                )
-                print(
-                    f"Prioritas {penyerahan.penyerahan_id} diubah menjadi "
-                    f"{penyerahan.prioritas}"
-                )
-            except ValueError as kesalahan:
-                print(kesalahan)
-        elif pilihan == 7:
-            try:
-                penyerahan = penyerahan_service.ubah_status(
-                    input("ID penyerahan: "),
-                    input("Status baru (Delivered/Completed/Cancelled): ")
-                )
-                print(
-                    f"Status {penyerahan.penyerahan_id} diubah menjadi "
-                    f"{penyerahan.status}"
-                )
-            except ValueError as kesalahan:
-                print(kesalahan)
-        else:
-            print("Pilihan tidak tersedia")
+def garis(judul):
+    print(f"\n{'=' * 15} {judul} {'=' * 15}")
 
 
 def main():
-    cetak_judul("Event and Equipment Management")
-    penanggung_jawab = None
-    event_service = EventService()
-    gudang = Gudang("GDG-001", "Gudang Utama")
-    gudang_service = GudangService(gudang)
-    reservasi_service = ReservasiService(gudang_service, event_service)
-    penyerahan_service = PenyerahanService(gudang_service, reservasi_service)
-    nomor_event = 1
-    nomor_reservasi = 1
-    nomor_equipment = 1
-    nomor_penyerahan = 1
-    while True:
-        cetak_judul("Menu Utama")
-        print("1. Tambah atau kelola event")
-        print("2. Kelola reservasi")
-        print("3. Tambah atau kelola equipment")
-        print("4. Kelola penyerahan")
-        print("0. Keluar")
-        pilihan = input_angka("Pilih menu: ")
-        if pilihan == 1:
-            nomor_event, penanggung_jawab = kelola_event(
-                event_service, penanggung_jawab, nomor_event
-            )
-        elif pilihan == 2:
-            nomor_reservasi = kelola_reservasi(
-                reservasi_service, event_service, gudang_service,
-                nomor_reservasi
-            )
-        elif pilihan == 3:
-            nomor_equipment = kelola_gudang(gudang_service, nomor_equipment)
-        elif pilihan == 4:
-            nomor_penyerahan = kelola_penyerahan(
-                penyerahan_service, reservasi_service, gudang_service,
-                nomor_penyerahan
-            )
-        elif pilihan == 0:
-            print("Program selesai")
-            break
-        else:
-            print("Pilihan tidak tersedia")
+    # Inisialisasi semua service
+    gudang_service = GudangService()
+    reservasi_service = ReservasiService()
+    penyerahan_service = PenyerahanService()
+    pengembalian_service = PengembalianService()
+    denda_service = DendaService()
+    gudang_storage = GudangStorage("data/gudang.json")
+    laporan_service = LaporanService("laporan")
+
+    # 1. GUDANG & EQUIPMENT
+    garis("1. SETUP GUDANG & EQUIPMENT")
+    mic = Equipment(1, "Mic Wireless", stok_total=5, status="Active", bobot=3)
+    proyektor = Equipment(2, "Proyektor", stok_total=3, status="Active", bobot=5)
+    kursi = Equipment(3, "Kursi Lipat", stok_total=50, status="Active", bobot=1)
+
+    gudang_service.tambah_equipment(mic)
+    gudang_service.tambah_equipment(proyektor)
+    gudang_service.tambah_equipment(kursi)
+
+    # Simpan & cek load JSON
+    gudang_storage.simpan_equipment(gudang_service.list_semua_equipment())
+    loaded_eq = gudang_storage.muat_equipment()
+    print(f"Equipment tersimpan & dimuat ulang dari JSON: {len(loaded_eq)} item")
+    for eq in loaded_eq:
+        print(f"  - [{eq.equipment_id}] {eq.nama} | Stok: {eq.stok_total} | Bobot: {eq.bobot} | Status: {eq.status}")
+
+    # 2. EVENT & RESERVASI (PRIORITY QUEUE + FIFO)
+    garis("2. EVENT & RESERVASI (PRIORITY QUEUE)")
+    event_a = Event(
+        event_id=1,
+        nama="Seminar Nasional",
+        deskripsi="Seminar TI",
+        prodi="Informatika",
+        lokasi="Auditorium",
+        start_date=datetime(2026, 12, 25),
+        end_date=datetime(2026, 12, 25),
+        bobot_prioritas=10,
+        status="Draft",
+    )
+    event_b = Event(
+        event_id=2,
+        nama="Workshop Desain",
+        deskripsi="UI/UX Workshop",
+        prodi="DKV",
+        lokasi="Ruang 201",
+        start_date=datetime(2026, 12, 25),  # Tanggal bentrok dengan Event A
+        end_date=datetime(2026, 12, 25),
+        bobot_prioritas=10,
+        status="Draft",
+    )
+    event_c = Event(
+        event_id=3,
+        nama="Rapat Himpunan",
+        deskripsi="Rapat akhir tahun",
+        prodi="Informatika",
+        lokasi="Ruang 101",
+        start_date=datetime(2026, 12, 28),  # Tidak bentrok
+        end_date=datetime(2026, 12, 28),
+        bobot_prioritas=2,
+        status="Draft",
+    )
+
+    # Res A: bobot 10 + 2*3 = 16 (masuk 20 Des)
+    res_a = reservasi_service.buat_reservasi(event_a, "2026-12-20T09:00:00")
+    reservasi_service.tambah_equipment_ke_reservasi(res_a.reservasi_id, mic, 4)
+
+    # Res B: bobot 10 + 2*3 = 16 (masuk 21 Des -> kalah FIFO dari A jika bobot sama)
+    res_b = reservasi_service.buat_reservasi(event_b, "2026-12-21T09:00:00")
+    reservasi_service.tambah_equipment_ke_reservasi(res_b.reservasi_id, mic, 2)
+
+    # Res C: bobot 2 + 3*5 + 10*1 = 27 (tertinggi)
+    res_c = reservasi_service.buat_reservasi(event_c, "2026-12-22T09:00:00")
+    reservasi_service.tambah_equipment_ke_reservasi(res_c.reservasi_id, proyektor, 3)
+    reservasi_service.tambah_equipment_ke_reservasi(res_c.reservasi_id, kursi, 10)
+
+    print("Urutan Priority Queue (Pending):")
+    for idx, r in enumerate(reservasi_service.get_priority_queue(), start=1):
+        print(
+            f"  {idx}. Res #{r.reservasi_id} | {r.event.nama} | "
+            f"Bobot: {r.hitung_bobot_kerugian()} | Tgl Res: {r.tanggal_reservasi}"
+        )
+
+    # Setujui Res A (4 mic dari 5 -> sisa 1 di tanggal 25 Des)
+    reservasi_service.setujui_reservasi(res_a.reservasi_id)
+    print(f"\nRes #{res_a.reservasi_id} disetujui -> Status: {res_a.status}")
+
+    # Coba setujui Res B (minta 2 mic di tanggal bentrok, sisa cuma 1) -> harus gagal
+    try:
+        reservasi_service.setujui_reservasi(res_b.reservasi_id)
+    except ValueError as e:
+        print(f"Res #{res_b.reservasi_id} ditolak sistem (sesuai harapan): {e}")
+
+    # 3. PENYERAHAN
+    garis("3. PENYERAHAN BARANG")
+    penyerahan = penyerahan_service.buat_penyerahan(
+        res_a, penerima="Budi (PJ Seminar)", petugas="Admin Gudang", tanggal_penyerahan="2026-12-25T07:00:00"
+    )
+    penyerahan_service.catat_barang_diserahkan(penyerahan.penyerahan_id, mic, 4, kondisi_awal="Baik")
+    penyerahan_service.konfirmasi_penyerahan(penyerahan.penyerahan_id)
+    print(f"Penyerahan #{penyerahan.penyerahan_id} selesai -> Status: {penyerahan.status}")
+
+    # 4. PENGEMBALIAN (TERLAMBAT 2 HARI + 1 MIC RUSAK)
+    garis("4. PENGEMBALIAN BARANG")
+    pengembalian = pengembalian_service.buat_pengembalian(
+        res_a, tanggal_kembali="2026-12-27T10:00:00", catatan="Kembali terlambat 2 hari"
+    )
+    pengembalian_service.catat_barang_kembali(pengembalian.pengembalian_id, mic, 3, kondisi="Baik")
+    pengembalian_service.catat_barang_kembali(
+        pengembalian.pengembalian_id, mic, 1, kondisi="Rusak", catatan="Receiver mati"
+    )
+    pengembalian_service.verifikasi_pengembalian(pengembalian.pengembalian_id)
+    pengembalian_service.selesaikan_pengembalian(pengembalian.pengembalian_id)
+    print(
+        f"Pengembalian #{pengembalian.pengembalian_id} -> Status: {pengembalian.status} | "
+        f"Terlambat: {pengembalian.hitung_hari_terlambat()} hari | "
+        f"Ada rusak/hilang: {pengembalian.ada_kerusakan_atau_hilang()}"
+    )
+    print(f"Status Reservasi #{res_a.reservasi_id} otomatis berubah menjadi: {res_a.status}")
+
+    # 5. DENDA
+    garis("5. DENDA & PELUNASAN")
+    d1 = denda_service.buat_denda_keterlambatan(pengembalian, tarif_per_hari=50000, catatan="Telat 2 hari")
+    d2 = denda_service.buat_denda_kerusakan(
+        pengembalian, mic, jumlah_rusak=1, biaya_perbaikan=75000, catatan="Perbaikan receiver mic"
+    )
+
+    total_awal = denda_service.hitung_total_denda_belum_lunas(pengembalian.pengembalian_id)
+    print(f"Denda #{d1.denda_id} ({d1.get_jenis_denda()}): Rp{d1.nominal:,} [{d1.status}]")
+    print(f"Denda #{d2.denda_id} ({d2.get_jenis_denda()}): Rp{d2.nominal:,} [{d2.status}]")
+    print(f"Total belum lunas: Rp{total_awal:,}")
+
+    denda_service.lunasi_denda(d1.denda_id)
+    sisa = denda_service.hitung_total_denda_belum_lunas(pengembalian.pengembalian_id)
+    print(f"Setelah Denda #{d1.denda_id} dilunasi -> Sisa belum lunas: Rp{sisa:,}")
+
+    # 6. EXPORT LAPORAN CSV
+    garis("6. EXPORT LAPORAN CSV")
+    path_gudang = laporan_service.export_laporan_gudang_csv(gudang_service.list_semua_equipment())
+    path_denda = laporan_service.export_laporan_denda_csv(denda_service.list_denda())
+    print(f"Laporan Gudang disimpan ke : {path_gudang}")
+    print(f"Laporan Denda disimpan ke  : {path_denda}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "cli":
-        main()
-    else:
-        from gui import jalankan_gui
-        jalankan_gui()
+    main()
