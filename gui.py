@@ -905,8 +905,6 @@ class DashboardView(ctk.CTkFrame):
             kategori = self.in_eq_kategori.get()
             detail = self.in_eq_detail.get().strip()
             stok = int(self.in_eq_stok.get().strip())
-            bobot_str = self.in_eq_bobot.get().strip()
-            bobot = int(bobot_str) if bobot_str else None
             status = self.in_eq_status.get()
 
             self.equipment_service.buat_equipment(
@@ -915,13 +913,11 @@ class DashboardView(ctk.CTkFrame):
                 kategori=kategori,
                 detail_khusus=detail,
                 status=status,
-                bobot=bobot,
                 user=self.current_user,
             )
             self.in_eq_nama.delete(0, "end")
             self.in_eq_detail.delete(0, "end")
             self.in_eq_stok.delete(0, "end")
-            self.in_eq_bobot.delete(0, "end")
             self.refresh_all()
         except Exception as e:
             messagebox.showerror("Gagal", str(e))
