@@ -1,12 +1,14 @@
-from datetime import datetime
+from datetime import date, datetime
 from tkinter import messagebox
 
 import customtkinter as ctk
+from ctkdateentry import CTkDateEntry
 
 from models.equipment import Equipment
 from models.event import Event
 from services.auth_service import AuthService
 from services.denda_service import DendaService
+from services.equipment_service import EquipmentService
 from services.gudang_service import GudangService
 from services.laporan_service import LaporanService
 from services.pengembalian_service import PengembalianService
@@ -44,6 +46,41 @@ STATUS_STYLE = {
     "Dibatalkan": ("#EF4444", "#7F1D1D"),
     "Belum Lunas": ("#EF4444", "#7F1D1D"),
 }
+
+
+def ambil_tanggal_widget(widget):
+    """Ambil objek datetime dari CTkDateEntry dengan aman."""
+    # 1. Coba method get_date()
+    if hasattr(widget, "get_date"):
+        val = widget.get_date()
+        if isinstance(val, datetime):
+            return val
+        if isinstance(val, date):
+            return datetime(val.year, val.month, val.day)
+        if isinstance(val, str) and val.strip():
+            teks = val.strip()
+        else:
+            teks = str(val).strip()
+    # 2. Coba widget internal entry (CTkDateEntry versi tertentu memakai .entry)
+    elif hasattr(widget, "entry") and hasattr(widget.entry, "get"):
+        teks = widget.entry.get().strip()
+    # 3. Coba date_entry / variable jika ada
+    elif hasattr(widget, "date_entry") and hasattr(widget.date_entry, "get"):
+        teks = widget.date_entry.get().strip()
+    elif hasattr(widget, "get"):
+        teks = widget.get().strip()
+    else:
+        raise ValueError(
+            f"Tidak bisa membaca tanggal dari {type(widget).__name__}. "
+            f"Atribut tersedia: {[a for a in dir(widget) if 'date' in a.lower() or 'get' in a.lower() or 'entry' in a.lower()]}"
+        )
+
+    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%m/%d/%Y"):
+        try:
+            return datetime.strptime(teks, fmt)
+        except ValueError:
+            continue
+    raise ValueError(f"Format tanggal tidak valid: '{teks}'")
 
 
 # ==========================================================
@@ -211,6 +248,7 @@ class DashboardView(ctk.CTkFrame):
 
         # Gunakan shared services dari MainApp agar data tetap ada saat ganti akun
         self.gudang_service = services["gudang"]
+        self.equipment_service = services["equipment"]
         self.reservasi_service = services["reservasi"]
         self.penyerahan_service = services["penyerahan"]
         self.pengembalian_service = services["pengembalian"]
@@ -294,6 +332,13 @@ class DashboardView(ctk.CTkFrame):
         for child in widget.winfo_children():
             child.destroy()
 
+    def _cari_equipment_by_id(self, eq_id):
+        """Cari equipment secara aman tanpa bergantung pada nama method di GudangService."""
+        for eq in self.gudang_service.list_semua_equipment():
+            if eq.equipment_id == eq_id:
+                return eq
+        return None
+
     def _build_sidebar(self):
         sidebar = ctk.CTkFrame(
             self, width=230, corner_radius=0, fg_color=("#F8FAFC", "#0F172A")
@@ -321,7 +366,7 @@ class DashboardView(ctk.CTkFrame):
                 ("dashboard", "📊  Dashboard"),
                 ("gudang", "📦  Gudang"),
                 ("event", "📅  Event"),
-                ("reservasi", "⚡  Reservasi & Queue"),
+                ("reservasi", "⚡  Reservasi"),
                 ("penyerahan", "🤝  Penyerahan"),
                 ("pengembalian", "↩️  Pengembalian"),
                 ("denda", "💳  Denda & Laporan"),
@@ -330,7 +375,7 @@ class DashboardView(ctk.CTkFrame):
             menu_items = [
                 ("dashboard", "📊  Dashboard"),
                 ("event", "📅  Event"),
-                ("reservasi", "⚡  Reservasi & Queue"),
+                ("reservasi", "⚡  Reservasi"),
             ]
 
         for idx, (key, label) in enumerate(menu_items, start=2):
@@ -434,7 +479,7 @@ class DashboardView(ctk.CTkFrame):
             "dashboard": ("Dashboard", "Ringkasan sistem peminjaman & inventaris"),
             "gudang": (
                 "Gudang & Equipment",
-                "Kelola stok, status, dan penyimpanan JSON",
+                "Kelola stok, kategori, status, dan penyimpanan JSON",
             ),
             "event": (
                 ("Daftar Event (Pantau Admin)", "Admin hanya memantau jadwal event")
@@ -556,14 +601,21 @@ class DashboardView(ctk.CTkFrame):
             form, placeholder_text="Nama Equipment", height=38
         )
         self.in_eq_nama.pack(fill="x", padx=18, pady=5)
+        self.in_eq_kategori = ctk.CTkComboBox(
+            form, values=["Umum", "Audio", "Visual", "Furniture"], height=38
+        )
+        self.in_eq_kategori.set("Umum")
+        self.in_eq_kategori.pack(fill="x", padx=18, pady=5)
+        self.in_eq_detail = ctk.CTkEntry(
+            form,
+            placeholder_text="Detail (Tipe/Ukuran Layar/Material)",
+            height=38,
+        )
+        self.in_eq_detail.pack(fill="x", padx=18, pady=5)
         self.in_eq_stok = ctk.CTkEntry(
             form, placeholder_text="Stok Total", height=38
         )
         self.in_eq_stok.pack(fill="x", padx=18, pady=5)
-        self.in_eq_bobot = ctk.CTkEntry(
-            form, placeholder_text="Bobot Prioritas (contoh: 3)", height=38
-        )
-        self.in_eq_bobot.pack(fill="x", padx=18, pady=5)
         self.in_eq_status = ctk.CTkComboBox(
             form, values=["Active", "Maintenance", "Inactive"], height=38
         )
@@ -604,7 +656,7 @@ class DashboardView(ctk.CTkFrame):
         self.list_gudang.pack(fill="both", expand=True, padx=12, pady=(0, 12))
 
     # ----------------------------------------------------------
-    # HALAMAN 3: EVENT (FORM HANYA UNTUK PJ)
+    # HALAMAN 3: EVENT (FORM HANYA UNTUK PJ + CTkDateEntry)
     # ----------------------------------------------------------
     def _build_page_event(self):
         page = ctk.CTkFrame(self.content, fg_color="transparent")
@@ -634,18 +686,24 @@ class DashboardView(ctk.CTkFrame):
                 form, placeholder_text="Lokasi", height=38
             )
             self.in_ev_lokasi.pack(fill="x", padx=18, pady=5)
-            self.in_ev_start = ctk.CTkEntry(
-                form, placeholder_text="Tgl Mulai (YYYY-MM-DD)", height=38
-            )
-            self.in_ev_start.pack(fill="x", padx=18, pady=5)
-            self.in_ev_end = ctk.CTkEntry(
-                form, placeholder_text="Tgl Selesai (YYYY-MM-DD)", height=38
-            )
-            self.in_ev_end.pack(fill="x", padx=18, pady=5)
-            self.in_ev_bobot = ctk.CTkEntry(
-                form, placeholder_text="Bobot Prioritas (contoh: 10)", height=38
-            )
-            self.in_ev_bobot.pack(fill="x", padx=18, pady=5)
+
+            ctk.CTkLabel(
+                form,
+                text="Tanggal Mulai",
+                font=ctk.CTkFont(size=12),
+                text_color=COLORS["muted"],
+            ).pack(anchor="w", padx=18, pady=(6, 0))
+            self.in_ev_start = CTkDateEntry(form, width=220)
+            self.in_ev_start.pack(fill="x", padx=18, pady=(2, 5))
+
+            ctk.CTkLabel(
+                form,
+                text="Tanggal Selesai",
+                font=ctk.CTkFont(size=12),
+                text_color=COLORS["muted"],
+            ).pack(anchor="w", padx=18, pady=(4, 0))
+            self.in_ev_end = CTkDateEntry(form, width=220)
+            self.in_ev_end.pack(fill="x", padx=18, pady=(2, 5))
 
             ctk.CTkButton(
                 form,
@@ -771,7 +829,7 @@ class DashboardView(ctk.CTkFrame):
         )
 
     # ----------------------------------------------------------
-    # HALAMAN 6: PENGEMBALIAN (KHUSUS ADMIN)
+    # HALAMAN 6: PENGEMBALIAN (KHUSUS ADMIN + CTkDateEntry)
     # ----------------------------------------------------------
     def _build_page_pengembalian(self):
         page = self._card(self.content)
@@ -780,12 +838,16 @@ class DashboardView(ctk.CTkFrame):
         top = ctk.CTkFrame(page, fg_color="transparent")
         top.pack(fill="x", padx=18, pady=16)
         self.cb_kembali_res = ctk.CTkComboBox(
-            top, values=[""], width=300, height=38
+            top, values=[""], width=280, height=38
         )
         self.cb_kembali_res.pack(side="left", padx=(0, 8))
-        self.in_kembali_tgl = ctk.CTkEntry(
-            top, placeholder_text="Tgl Kembali (YYYY-MM-DD)", width=210, height=38
-        )
+        ctk.CTkLabel(
+            top,
+            text="Tgl Kembali:",
+            font=ctk.CTkFont(size=12),
+            text_color=COLORS["muted"],
+        ).pack(side="left", padx=(4, 4))
+        self.in_kembali_tgl = CTkDateEntry(top, width=160)
         self.in_kembali_tgl.pack(side="left", padx=4)
         ctk.CTkButton(
             top,
@@ -840,21 +902,24 @@ class DashboardView(ctk.CTkFrame):
             return
         try:
             nama = self.in_eq_nama.get().strip()
+            kategori = self.in_eq_kategori.get()
+            detail = self.in_eq_detail.get().strip()
             stok = int(self.in_eq_stok.get().strip())
-            bobot = int(self.in_eq_bobot.get().strip() or 1)
+            bobot_str = self.in_eq_bobot.get().strip()
+            bobot = int(bobot_str) if bobot_str else None
             status = self.in_eq_status.get()
-            if not nama:
-                raise ValueError("Nama equipment wajib diisi")
-            eq = Equipment(
-                self.state_ids["eq"],
-                nama,
+
+            self.equipment_service.buat_equipment(
+                nama=nama,
                 stok_total=stok,
+                kategori=kategori,
+                detail_khusus=detail,
                 status=status,
                 bobot=bobot,
+                user=self.current_user,
             )
-            self.gudang_service.tambah_equipment(eq)
-            self.state_ids["eq"] += 1
             self.in_eq_nama.delete(0, "end")
+            self.in_eq_detail.delete(0, "end")
             self.in_eq_stok.delete(0, "end")
             self.in_eq_bobot.delete(0, "end")
             self.refresh_all()
@@ -878,9 +943,12 @@ class DashboardView(ctk.CTkFrame):
             nama = self.in_ev_nama.get().strip()
             prodi = self.in_ev_prodi.get().strip()
             lokasi = self.in_ev_lokasi.get().strip()
-            start = datetime.strptime(self.in_ev_start.get().strip(), "%Y-%m-%d")
-            end = datetime.strptime(self.in_ev_end.get().strip(), "%Y-%m-%d")
-            bobot = int(self.in_ev_bobot.get().strip() or 1)
+            start = ambil_tanggal_widget(self.in_ev_start)
+            end = ambil_tanggal_widget(self.in_ev_end)
+            if end < start:
+                raise ValueError(
+                    "Tanggal selesai tidak boleh sebelum tanggal mulai"
+                )
             if not all([nama, prodi, lokasi]):
                 raise ValueError("Nama, prodi, dan lokasi wajib diisi")
             ev = Event(
@@ -891,20 +959,27 @@ class DashboardView(ctk.CTkFrame):
                 lokasi,
                 start,
                 end,
-                bobot,
                 "Draft",
             )
             self.events.append(ev)
             self.state_ids["ev"] += 1
+            self.in_ev_nama.delete(0, "end")
+            self.in_ev_prodi.delete(0, "end")
+            self.in_ev_lokasi.delete(0, "end")
             self.refresh_all()
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             messagebox.showerror("Gagal", str(e))
 
     def aksi_buat_reservasi(self):
         if not self._wajib_pj("Membuat reservasi"):
             return
         try:
-            ev_id = int(self.cb_res_event.get().split(" - ")[0])
+            pilihan = self.cb_res_event.get().strip()
+            if not pilihan:
+                raise ValueError("Belum ada event yang dipilih")
+            ev_id = int(pilihan.split(" - ")[0])
             ev = next(e for e in self.events if e.event_id == ev_id)
             self.reservasi_service.buat_reservasi(ev)
             self.refresh_all()
@@ -915,12 +990,31 @@ class DashboardView(ctk.CTkFrame):
         if not self._wajib_pj("Menambah item reservasi"):
             return
         try:
-            res_id = int(
-                self.cb_res_id.get().split(" - ")[0].replace("#", "")
-            )
-            eq_id = int(self.cb_res_eq.get().split(" - ")[0])
-            qty = int(self.in_res_qty.get().strip())
-            eq = self.gudang_service.get_by_id(eq_id)
+            res_pilihan = self.cb_res_id.get().strip()
+            eq_pilihan = self.cb_res_eq.get().strip()
+            qty_str = self.in_res_qty.get().strip()
+
+            if not res_pilihan:
+                raise ValueError("Buat dan pilih reservasi terlebih dahulu")
+            if not eq_pilihan:
+                raise ValueError("Pilih equipment terlebih dahulu")
+            if not qty_str:
+                raise ValueError("Jumlah pinjam wajib diisi")
+
+            res_id = int(res_pilihan.split(" - ")[0].replace("#", ""))
+            eq_id = int(eq_pilihan.split(" - ")[0])
+            qty = int(qty_str)
+            if qty <= 0:
+                raise ValueError("Jumlah pinjam harus lebih dari 0")
+
+            eq = self._cari_equipment_by_id(eq_id)
+            if eq is None:
+                raise ValueError(f"Equipment ID {eq_id} tidak ditemukan")
+            if qty > eq.stok_total:
+                raise ValueError(
+                    f"Jumlah pinjam ({qty}) melebihi stok total ({eq.stok_total})"
+                )
+
             self.reservasi_service.tambah_equipment_ke_reservasi(res_id, eq, qty)
             self.in_res_qty.delete(0, "end")
             self.refresh_all()
@@ -976,12 +1070,7 @@ class DashboardView(ctk.CTkFrame):
                 self.cb_kembali_res.get().split(" - ")[0].replace("#", "")
             )
             res = self.reservasi_service.get_by_id(res_id)
-            tgl_str = self.in_kembali_tgl.get().strip()
-            tgl = (
-                datetime.strptime(tgl_str, "%Y-%m-%d")
-                if tgl_str
-                else datetime.now()
-            )
+            tgl = ambil_tanggal_widget(self.in_kembali_tgl)
             p = self.pengembalian_service.buat_pengembalian(
                 res, tanggal_kembali=tgl
             )
@@ -1079,9 +1168,10 @@ class DashboardView(ctk.CTkFrame):
                 continue
             row = self._card(self.list_gudang, corner_radius=10)
             row.pack(fill="x", pady=4, padx=4)
+            kategori = eq.get_kategori() if hasattr(eq, "get_kategori") else "Umum"
             ctk.CTkLabel(
                 row,
-                text=f"[{eq.equipment_id}]  {eq.nama}",
+                text=f"[{eq.equipment_id}]  {eq.nama}  ({kategori})",
                 font=ctk.CTkFont(size=13, weight="bold"),
             ).pack(side="left", padx=14, pady=12)
             self._badge(row, eq.status).pack(side="right", padx=14)
@@ -1258,12 +1348,12 @@ class MainApp(ctk.CTk):
         self.geometry("1280x800")
         self.minsize(1100, 700)
 
-        # AuthService (1 akun admin otomatis dibuat di AuthService.__init__)
         self.auth_service = AuthService()
 
-        # Shared services agar data tetap tersimpan saat logout/ganti akun
+        gudang_svc = GudangService()
         self.services = {
-            "gudang": GudangService(),
+            "gudang": gudang_svc,
+            "equipment": EquipmentService(gudang_svc),
             "reservasi": ReservasiService(),
             "penyerahan": PenyerahanService(),
             "pengembalian": PengembalianService(),
@@ -1271,7 +1361,7 @@ class MainApp(ctk.CTk):
             "storage": GudangStorage("data/gudang.json"),
             "laporan": LaporanService("laporan"),
             "events": [],
-            "ids": {"eq": 1, "ev": 1},
+            "ids": {"ev": 1},
         }
         self._seed_data_awal()
 
@@ -1283,8 +1373,9 @@ class MainApp(ctk.CTk):
         if loaded:
             for eq in loaded:
                 self.services["gudang"].tambah_equipment(eq)
-                self.services["ids"]["eq"] = max(
-                    self.services["ids"]["eq"], eq.equipment_id + 1
+                self.services["equipment"].equipment_list.append(eq)
+                self.services["equipment"].next_id = max(
+                    self.services["equipment"].next_id, eq.equipment_id + 1
                 )
         else:
             for eq in [
@@ -1296,7 +1387,8 @@ class MainApp(ctk.CTk):
                 ),
             ]:
                 self.services["gudang"].tambah_equipment(eq)
-            self.services["ids"]["eq"] = 5
+                self.services["equipment"].equipment_list.append(eq)
+            self.services["equipment"].next_id = 5
 
         ev = Event(
             event_id=1,
