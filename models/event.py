@@ -1,6 +1,6 @@
 class Event:
     status_event = ["Draft", "Scheduled", "Ongoing", "Completed", "Cancelled"]
-    def __init__(self, event_id, nama, deskripsi, prodi, lokasi, start_date, end_date, bobot_prioritas, status="Draft"):
+    def __init__(self, event_id, nama, deskripsi, prodi, lokasi, start_date, end_date, bobot_prioritas=0, status="Draft"):
         self.event_id = event_id
         self.nama = nama
         self.deskripsi = deskripsi
@@ -20,4 +20,3 @@ class Event:
         if self.start_date >= self.end_date:
             raise ValueError("tanggal mulai harus sebelum tanggal selesai")
         return True
-

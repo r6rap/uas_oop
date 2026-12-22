@@ -955,6 +955,7 @@ class DashboardView(ctk.CTkFrame):
                 lokasi,
                 start,
                 end,
+                0,
                 "Draft",
             )
             self.events.append(ev)
