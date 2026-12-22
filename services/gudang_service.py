@@ -1,118 +1,68 @@
-import csv
-import os
-from models.equipment import Equipment
-from models.equipment_khusus import AudioEquipment, Furniture, VisualEquipment
 from models.gudang import Gudang
 
 
 class GudangService:
-    def __init__(self, gudang, file_path="equipment.csv"):
-        if not isinstance(gudang, Gudang):
-            raise ValueError("Data gudang tidak valid")
-        self.gudang = gudang
-        self.file_path = file_path
-        self._stok_listeners = []
-        self.muat_equipment()
+    def __init__(self, gudang=None):
+        self.gudang = gudang if gudang is not None else Gudang(1, "Gudang Utama", "Kampus")
 
-    def tambah_stok_listener(self, callback):
-        """Mendaftarkan callback yang dipanggil saat stok equipment bertambah."""
-        if callback not in self._stok_listeners:
-            self._stok_listeners.append(callback)
-
-    def _beritahu_stok_bertambah(self, equipment, jumlah):
-        if jumlah > 0:
-            for listener in self._stok_listeners:
-                listener(equipment, jumlah)
-
-    def muat_equipment(self):
-        if not os.path.exists(self.file_path):
-            return
-        self.gudang.daftar_equipment = {}
-        with open(self.file_path, "r", newline="", encoding="utf-8") as file:
-            pembaca = csv.DictReader(file)
-            for data in pembaca:
-                kategori = data["kategori"]
-                if kategori == "Audio":
-                    equipment = AudioEquipment(
-                        data["equipment_id"], data["nama"], data["deskripsi"],
-                        data["nilai_khusus"], data["status"]
-                    )
-                elif kategori == "Visual":
-                    equipment = VisualEquipment(
-                        data["equipment_id"], data["nama"], data["deskripsi"],
-                        data["nilai_khusus"], data["status"]
-                    )
-                elif kategori == "Furniture":
-                    equipment = Furniture(
-                        data["equipment_id"], data["nama"], data["deskripsi"],
-                        data["nilai_khusus"], data["status"]
-                    )
-                elif kategori == "Umum":
-                    equipment = Equipment(
-                        data["equipment_id"], data["nama"], data["deskripsi"],
-                        data["status"]
-                    )
-                else:
-                    raise ValueError("Kategori equipment di CSV tidak valid")
-                self.gudang.tambah_equipment(equipment, int(data["stok"]))
-
-    def simpan_equipment(self):
-        kolom = [
-            "equipment_id", "nama", "deskripsi", "status", "kategori",
-            "nilai_khusus", "stok"
-        ]
-        with open(self.file_path, "w", newline="", encoding="utf-8") as file:
-            penulis = csv.DictWriter(file, fieldnames=kolom)
-            penulis.writeheader()
-            for equipment, stok in self.gudang.daftar_equipment.items():
-                nilai_khusus = ""
-                if equipment.get_kategori() == "Audio":
-                    nilai_khusus = equipment.tipe_perangkat
-                elif equipment.get_kategori() == "Visual":
-                    nilai_khusus = equipment.ukuran_layar
-                elif equipment.get_kategori() == "Furniture":
-                    nilai_khusus = equipment.material
-                penulis.writerow({
-                    "equipment_id": equipment.equipment_id,
-                    "nama": equipment.nama,
-                    "deskripsi": equipment.deskripsi,
-                    "status": equipment.status,
-                    "kategori": equipment.get_kategori(),
-                    "nilai_khusus": nilai_khusus,
-                    "stok": stok
-                })
-
-    def tambah_equipment(self, equipment, stok):
-        self.gudang.tambah_equipment(equipment, stok)
-        self.simpan_equipment()
-        self._beritahu_stok_bertambah(equipment, stok)
-
-    def cari_equipment(self, kata_kunci):
-        return self.gudang.cari_equipment(kata_kunci)
-
-    def cari_equipment_id(self, equipment_id):
-        for equipment in self.gudang.daftar_equipment:
-            if equipment.equipment_id == equipment_id:
-                return equipment
-        return None
-
-    def stok_equipment(self, equipment):
-        if equipment not in self.gudang.daftar_equipment:
-            raise ValueError("Equipment tidak ditemukan di gudang")
-        return self.gudang.daftar_equipment[equipment]
+    def tambah_equipment(self, equipment, jumlah=1):
+        return self.gudang.tambah_equipment(equipment, jumlah)
 
     def update_stok(self, equipment, jumlah):
-        self.gudang.update_stok(equipment, jumlah)
-        self.simpan_equipment()
-        self._beritahu_stok_bertambah(equipment, jumlah)
+        return self.gudang.update_stok(equipment, jumlah)
 
     def list_by_kategori(self, kategori):
+        return self.gudang.list_by_kategori(kategori)
+
+    def stok_equipment(self, equipment):
+        return self.gudang.stok_equipment(equipment)
+
+    def hapus_equipment(self, equipment_id):
+        return self.gudang.hapus_equipment(equipment_id)
+
+    def get_by_id(self, equipment_id):
+        for eq in self.gudang.daftar_equipment:
+            if eq.equipment_id == equipment_id:
+                return eq
+        return None
+
+    def list_semua_equipment(self):
+        return self.gudang.daftar_equipment
+
+    def cari_equipment(self, keyword):
+        return self.gudang.cari_equipment(keyword)
+
+    def list_equipment_by_kategori(self, kategori):
         return self.gudang.list_equipment_by_kategori(kategori)
 
-    def list_equipment(self, tampilkan=True):
-        if tampilkan:
-            self.gudang.list_equipment()
-        hasil = []
-        for equipment in self.gudang.daftar_equipment:
-            hasil.append(equipment)
-        return hasil
+    def tambah_stok(self, equipment_id, jumlah):
+        if jumlah <= 0:
+            raise ValueError("Jumlah penambahan stok harus lebih dari 0")
+        eq = self.get_by_id(equipment_id)
+        if not eq:
+            raise ValueError(f"Equipment dengan ID {equipment_id} tidak ditemukan")
+        eq.stok_total += jumlah
+        return eq
+
+    def kurangi_stok(self, equipment_id, jumlah):
+        if jumlah <= 0:
+            raise ValueError("Jumlah pengurangan stok harus lebih dari 0")
+        eq = self.get_by_id(equipment_id)
+        if not eq:
+            raise ValueError(f"Equipment dengan ID {equipment_id} tidak ditemukan")
+        if eq.stok_total - jumlah < 0:
+            raise ValueError(
+                f"Stok '{eq.nama}' tidak boleh negatif (stok saat ini: {eq.stok_total}, dikurangi: {jumlah})"
+            )
+        eq.stok_total -= jumlah
+        return eq
+
+    def ubah_status_equipment(self, equipment_id, new_status):
+        valid_status = ["Active", "Inactive", "Maintenance"]
+        if new_status not in valid_status:
+            raise ValueError(f"Status tidak valid. Pilih dari: {valid_status}")
+        eq = self.get_by_id(equipment_id)
+        if not eq:
+            raise ValueError(f"Equipment dengan ID {equipment_id} tidak ditemukan")
+        eq.status = new_status
+        return eq

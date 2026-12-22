@@ -1,9 +1,11 @@
 from models.equipment import Equipment
 
+
 class AudioEquipment(Equipment):
-    def __init__(self, equipment_id, nama, deskripsi, tipe_perangkat, status="Active"):
-        super().__init__(equipment_id, nama, deskripsi, status)
+    def __init__(self, equipment_id, nama, deskripsi, tipe_perangkat, status="Active", bobot=4):
+        super().__init__(equipment_id, nama, deskripsi, status, bobot)
         self.tipe_perangkat = tipe_perangkat
+        self.kategori = "Audio"
 
     def get_kategori(self):
         return "Audio"
@@ -13,9 +15,10 @@ class AudioEquipment(Equipment):
 
 
 class VisualEquipment(Equipment):
-    def __init__(self, equipment_id, nama, deskripsi, ukuran_layar, status="Active"):
-        super().__init__(equipment_id, nama, deskripsi, status)
+    def __init__(self, equipment_id, nama, deskripsi, ukuran_layar, status="Active", bobot=6):
+        super().__init__(equipment_id, nama, deskripsi, status, bobot)
         self.ukuran_layar = ukuran_layar
+        self.kategori = "Visual"
 
     def get_kategori(self):
         return "Visual"
@@ -25,9 +28,10 @@ class VisualEquipment(Equipment):
 
 
 class Furniture(Equipment):
-    def __init__(self, equipment_id, nama, deskripsi, material, status="Active"):
-        super().__init__(equipment_id, nama, deskripsi, status)
+    def __init__(self, equipment_id, nama, deskripsi, material, status="Active", bobot=2):
+        super().__init__(equipment_id, nama, deskripsi, status, bobot)
         self.material = material
+        self.kategori = "Furniture"
 
     def get_kategori(self):
         return "Furniture"

@@ -1,39 +1,76 @@
 class Denda:
-    def __init__(self, denda_id, nominal, pengembalian_id, status_denda="Belum terbayar"):
+    status_denda = ["Belum Lunas", "Lunas", "Dibatalkan"]
+
+    def __init__(self, denda_id, pengembalian, status="Belum Lunas", catatan=""):
         self.denda_id = denda_id
-        self.nominal = nominal
-        self.pengembalian_id = pengembalian_id
-        self.status_denda = status_denda
+        self.pengembalian = pengembalian
+        self.status = status
+        self.catatan = catatan
+        self.nominal = 0
 
-    def ubah_status_denda(self, status_baru):
-        self.status_denda = status_baru
-        return self.status_denda
+    def hitung_denda(self):
+        raise NotImplementedError("Method hitung_denda() harus di-override oleh kelas turunan")
 
-    def jumlah_nominal(self):
-        return self.nominal
+    def ubah_status(self, new_status):
+        if new_status not in self.status_denda:
+            raise ValueError(f"Status denda tidak valid. Pilih dari: {self.status_denda}")
+        self.status = new_status
 
-class DendaTelat(Denda):
-    def __init__(self, denda_id, nominal, pengembalian_id, jumlah_hari, jumlah_unit, status_denda="Belum terbayar"):
-        super().__init__(denda_id, nominal, pengembalian_id, status_denda)
-        self.jumlah_hari = jumlah_hari
-        self.jumlah_unit = jumlah_unit
+    def get_jenis_denda(self):
+        return "Umum"
 
-    def jumlah_nominal(self):
-        return self.nominal * self.jumlah_hari * self.jumlah_unit
 
-class DendaHilang(Denda):
-    def __init__(self, denda_id, nominal, pengembalian_id, jumlah_unit, status_denda="Belum terbayar"):
-        super().__init__(denda_id, nominal, pengembalian_id, status_denda)
-        self.jumlah_unit = jumlah_unit
+class DendaKeterlambatan(Denda):
+    def __init__(self, denda_id, pengembalian, tarif_per_hari=50000, status="Belum Lunas", catatan=""):
+        super().__init__(denda_id, pengembalian, status, catatan)
+        if tarif_per_hari < 0:
+            raise ValueError("Tarif per hari tidak boleh negatif")
+        self.tarif_per_hari = tarif_per_hari
+        self.hari_terlambat = pengembalian.hitung_hari_terlambat()
+        self.nominal = self.hitung_denda()
 
-    def jumlah_nominal(self):
-        return self.nominal * self.jumlah_unit
+    def hitung_denda(self):
+        return self.hari_terlambat * self.tarif_per_hari
 
-class DendaRusak(Denda):
-    def __init__(self, denda_id, nominal, pengembalian_id, kerusakan, jumlah_unit, status_denda="Belum terbayar"):
-        super().__init__(denda_id, nominal, pengembalian_id, status_denda)
-        self.kerusakan = kerusakan
-        self.jumlah_unit = jumlah_unit
+    def get_jenis_denda(self):
+        return "Keterlambatan"
 
-    def jumlah_nominal(self):
-        return self.nominal * self.jumlah_unit
+
+class DendaKerusakan(Denda):
+    def __init__(self, denda_id, pengembalian, equipment, jumlah_rusak, biaya_perbaikan, status="Belum Lunas", catatan=""):
+        super().__init__(denda_id, pengembalian, status, catatan)
+        if jumlah_rusak <= 0:
+            raise ValueError("Jumlah barang rusak harus lebih dari 0")
+        if biaya_perbaikan < 0:
+            raise ValueError("Biaya perbaikan tidak boleh negatif")
+
+        self.equipment = equipment
+        self.jumlah_rusak = jumlah_rusak
+        self.biaya_perbaikan = biaya_perbaikan
+        self.nominal = self.hitung_denda()
+
+    def hitung_denda(self):
+        return self.jumlah_rusak * self.biaya_perbaikan
+
+    def get_jenis_denda(self):
+        return "Kerusakan"
+
+
+class DendaKehilangan(Denda):
+    def __init__(self, denda_id, pengembalian, equipment, jumlah_hilang, harga_ganti, status="Belum Lunas", catatan=""):
+        super().__init__(denda_id, pengembalian, status, catatan)
+        if jumlah_hilang <= 0:
+            raise ValueError("Jumlah barang hilang harus lebih dari 0")
+        if harga_ganti < 0:
+            raise ValueError("Harga penggantian tidak boleh negatif")
+
+        self.equipment = equipment
+        self.jumlah_hilang = jumlah_hilang
+        self.harga_ganti = harga_ganti
+        self.nominal = self.hitung_denda()
+
+    def hitung_denda(self):
+        return self.jumlah_hilang * self.harga_ganti
+
+    def get_jenis_denda(self):
+        return "Kehilangan"

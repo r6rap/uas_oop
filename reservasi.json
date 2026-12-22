@@ -19,7 +19,7 @@
       }
     },
     "tanggal_reservasi": "2026-11-22T19:37:16.953485",
-    "status": "Cancelled",
+    "status": "Approved",
     "daftar_detail": [
       {
         "equipment_id": "EQP-001",
@@ -27,7 +27,7 @@
       },
       {
         "equipment_id": "EQP-003",
-        "quantity": 1
+        "quantity": 2
       }
     ]
   },
@@ -91,11 +91,47 @@
       },
       {
         "equipment_id": "EQP-001",
-        "quantity": 3
+        "quantity": 6
       },
       {
         "equipment_id": "EQP-003",
         "quantity": 1
+      }
+    ]
+  },
+  {
+    "reservasi_id": "RSV-004",
+    "event_id": "EVT-004",
+    "event": {
+      "event_id": "EVT-004",
+      "nama": "aws certified",
+      "deskripsi": "sosialisasi aws",
+      "prodi": "kecerdasan artifisial",
+      "lokasi": "d1",
+      "start_date": "2026-11-20T00:00:00",
+      "end_date": "2026-11-22T00:00:00",
+      "status": "Draft",
+      "penanggung_jawab": {
+        "nim": "25032014003",
+        "nama": "Rafif",
+        "prodi": "kecerdasan artifisial",
+        "fakultas": "fmipa"
+      }
+    },
+    "tanggal_reservasi": "2026-12-08T09:51:48.256646",
+    "status": "Completed",
+    "daftar_detail": [
+      {
+        "equipment_id": "EQP-001",
+        "quantity": 2
+      },
+      {
+        "equipment_id": "EQP-003",
+        "quantity": 1
+      },
+      {
+        "equipment_id": "EQP-002",
+        "quantity": 10
       }
     ]
   }

@@ -1,835 +1,1346 @@
 from datetime import datetime
 from tkinter import messagebox
+
 import customtkinter as ctk
+
 from models.equipment import Equipment
-from models.equipment_khusus import AudioEquipment, Furniture, VisualEquipment
-from models.gudang import Gudang
-from models.penanggung_jawab import PenanggungJawab
-from models.priority_queue import PRIORITAS_TERSEDIA
-from services.event_service import EventService
+from models.event import Event
+from services.auth_service import AuthService
+from services.denda_service import DendaService
 from services.gudang_service import GudangService
+from services.laporan_service import LaporanService
+from services.pengembalian_service import PengembalianService
 from services.penyerahan_service import PenyerahanService
+from services.penyimpanan_service import GudangStorage
 from services.reservasi_service import ReservasiService
-from utils.helper import generate_id, validasi_tanggal
+
+# --- Palet Warna Modern ---
+COLORS = {
+    "accent": "#3B82F6",
+    "accent_hover": "#2563EB",
+    "success": "#10B981",
+    "success_bg": "#064E3B",
+    "warning": "#F59E0B",
+    "warning_bg": "#78350F",
+    "danger": "#EF4444",
+    "danger_bg": "#7F1D1D",
+    "info": "#6366F1",
+    "muted": "#64748B",
+}
+
+STATUS_STYLE = {
+    "Active": ("#10B981", "#064E3B"),
+    "Approved": ("#10B981", "#064E3B"),
+    "Completed": ("#3B82F6", "#1E3A8A"),
+    "Handed Over": ("#3B82F6", "#1E3A8A"),
+    "Verified": ("#6366F1", "#312E81"),
+    "Lunas": ("#10B981", "#064E3B"),
+    "Pending": ("#F59E0B", "#78350F"),
+    "Draft": ("#94A3B8", "#334155"),
+    "Maintenance": ("#F59E0B", "#78350F"),
+    "Inactive": ("#EF4444", "#7F1D1D"),
+    "Rejected": ("#EF4444", "#7F1D1D"),
+    "Cancelled": ("#EF4444", "#7F1D1D"),
+    "Dibatalkan": ("#EF4444", "#7F1D1D"),
+    "Belum Lunas": ("#EF4444", "#7F1D1D"),
+}
 
 
-class AplikasiEventEquipment(ctk.CTk):
+# ==========================================================
+# 1. HALAMAN LOGIN & REGISTER
+# ==========================================================
+class AuthView(ctk.CTkFrame):
+    """Tampilan Login & Register modern sebelum masuk dashboard."""
+
+    def __init__(self, master, auth_service, on_login_success):
+        super().__init__(master, fg_color=("#F1F5F9", "#020617"))
+        self.auth_service = auth_service
+        self.on_login_success = on_login_success
+
+        card = ctk.CTkFrame(
+            self,
+            width=440,
+            corner_radius=18,
+            border_width=1,
+            border_color=("#E2E8F0", "#1E293B"),
+        )
+        card.place(relx=0.5, rely=0.5, anchor="center")
+
+        ctk.CTkLabel(
+            card,
+            text="⬡  EventHub",
+            font=ctk.CTkFont(size=26, weight="bold"),
+        ).pack(pady=(32, 4))
+        ctk.CTkLabel(
+            card,
+            text="Masuk atau buat akun untuk mengelola event & equipment",
+            font=ctk.CTkFont(size=12),
+            text_color=COLORS["muted"],
+        ).pack(pady=(0, 20), padx=32)
+
+        self.mode_switch = ctk.CTkSegmentedButton(
+            card,
+            values=["Login", "Register"],
+            command=self._switch_mode,
+            height=38,
+        )
+        self.mode_switch.set("Login")
+        self.mode_switch.pack(fill="x", padx=32, pady=(0, 18))
+
+        self.form_container = ctk.CTkFrame(card, fg_color="transparent")
+        self.form_container.pack(fill="x", padx=32, pady=(0, 24))
+
+        self._build_login_form()
+
+    def _clear_form(self):
+        for w in self.form_container.winfo_children():
+            w.destroy()
+
+    def _switch_mode(self, mode):
+        self._clear_form()
+        if mode == "Login":
+            self._build_login_form()
+        else:
+            self._build_register_form()
+
+    def _build_login_form(self):
+        self.in_login_email = ctk.CTkEntry(
+            self.form_container, placeholder_text="Email", height=42
+        )
+        self.in_login_email.pack(fill="x", pady=6)
+
+        self.in_login_pass = ctk.CTkEntry(
+            self.form_container, placeholder_text="Password", show="•", height=42
+        )
+        self.in_login_pass.pack(fill="x", pady=6)
+
+        ctk.CTkButton(
+            self.form_container,
+            text="Masuk",
+            height=42,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            command=self._handle_login,
+        ).pack(fill="x", pady=(14, 6))
+
+        ctk.CTkLabel(
+            self.form_container,
+            text="Akun Admin default:\n• admin@kampus.ac.id / admin123\n(Register otomatis jadi Penanggung Jawab)",
+            font=ctk.CTkFont(size=11),
+            text_color=COLORS["muted"],
+            justify="center",
+        ).pack(pady=(8, 0))
+
+    def _build_register_form(self):
+        self.in_reg_user = ctk.CTkEntry(
+            self.form_container, placeholder_text="Username", height=40
+        )
+        self.in_reg_user.pack(fill="x", pady=5)
+
+        self.in_reg_email = ctk.CTkEntry(
+            self.form_container, placeholder_text="Email", height=40
+        )
+        self.in_reg_email.pack(fill="x", pady=5)
+
+        self.in_reg_telp = ctk.CTkEntry(
+            self.form_container, placeholder_text="No. Telepon", height=40
+        )
+        self.in_reg_telp.pack(fill="x", pady=5)
+
+        self.in_reg_pass = ctk.CTkEntry(
+            self.form_container, placeholder_text="Password", show="•", height=40
+        )
+        self.in_reg_pass.pack(fill="x", pady=5)
+
+        ctk.CTkButton(
+            self.form_container,
+            text="Daftar sebagai Penanggung Jawab",
+            height=42,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            fg_color=COLORS["success"],
+            command=self._handle_register,
+        ).pack(fill="x", pady=(12, 4))
+
+    def _handle_login(self):
+        email = self.in_login_email.get().strip()
+        password = self.in_login_pass.get().strip()
+        if not email or not password:
+            messagebox.showerror("Error", "Email dan password wajib diisi")
+            return
+
+        user = self.auth_service.login(email, password)
+        if user is None:
+            messagebox.showerror("Login Gagal", "Email atau password salah")
+            return
+
+        self.on_login_success(user)
+
+    def _handle_register(self):
+        username = self.in_reg_user.get().strip()
+        email = self.in_reg_email.get().strip()
+        no_telp = self.in_reg_telp.get().strip()
+        password = self.in_reg_pass.get().strip()
+
+        if not all([username, email, no_telp, password]):
+            messagebox.showerror("Error", "Semua field wajib diisi")
+            return
+
+        try:
+            user = self.auth_service.register(username, email, password, no_telp)
+            messagebox.showinfo(
+                "Berhasil",
+                f"Akun Penanggung Jawab '{user.username}' berhasil dibuat! Silakan login.",
+            )
+            self.mode_switch.set("Login")
+            self._switch_mode("Login")
+            self.in_login_email.insert(0, email)
+        except ValueError as e:
+            messagebox.showerror("Registrasi Gagal", str(e))
+
+
+# ==========================================================
+# 2. DASHBOARD UTAMA (ROLE-BASED: ADMIN vs PENANGGUNG JAWAB)
+# ==========================================================
+class DashboardView(ctk.CTkFrame):
+    def __init__(self, master, current_user, on_logout, services):
+        super().__init__(master, fg_color="transparent")
+        self.current_user = current_user
+        self.is_admin = getattr(current_user, "role", "penanggung_jawab") == "admin"
+        self.on_logout = on_logout
+
+        # Gunakan shared services dari MainApp agar data tetap ada saat ganti akun
+        self.gudang_service = services["gudang"]
+        self.reservasi_service = services["reservasi"]
+        self.penyerahan_service = services["penyerahan"]
+        self.pengembalian_service = services["pengembalian"]
+        self.denda_service = services["denda"]
+        self.gudang_storage = services["storage"]
+        self.laporan_service = services["laporan"]
+        self.events = services["events"]
+        self.state_ids = services["ids"]
+
+        # Grid Utama: Sidebar (0) + Area Konten (1)
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+
+        self.nav_buttons = {}
+        self.pages = {}
+
+        self._build_sidebar()
+        self._build_header()
+
+        self.content = ctk.CTkFrame(self, fg_color="transparent")
+        self.content.grid(row=1, column=1, sticky="nsew", padx=24, pady=(0, 20))
+        self.content.grid_columnconfigure(0, weight=1)
+        self.content.grid_rowconfigure(0, weight=1)
+
+        self._build_page_dashboard()
+        self._build_page_event()
+        self._build_page_reservasi()
+
+        if self.is_admin:
+            self._build_page_gudang()
+            self._build_page_penyerahan()
+            self._build_page_pengembalian()
+            self._build_page_denda()
+
+        self.show_page("dashboard")
+
+    # ----------------------------------------------------------
+    # HELPER GUARD HAK AKSES
+    # ----------------------------------------------------------
+    def _wajib_admin(self, aksi_nama="Aksi ini"):
+        if not self.is_admin:
+            messagebox.showwarning(
+                "Akses Ditolak", f"{aksi_nama} hanya diizinkan untuk Admin."
+            )
+            return False
+        return True
+
+    def _wajib_pj(self, aksi_nama="Aksi ini"):
+        if self.is_admin:
+            messagebox.showwarning(
+                "Akses Ditolak",
+                f"{aksi_nama} hanya diizinkan untuk Penanggung Jawab.",
+            )
+            return False
+        return True
+
+    # ----------------------------------------------------------
+    # HELPER UI MODERN
+    # ----------------------------------------------------------
+    def _badge(self, parent, text):
+        fg, bg = STATUS_STYLE.get(text, ("#CBD5E1", "#334155"))
+        return ctk.CTkLabel(
+            parent,
+            text=f"  {text}  ",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=fg,
+            fg_color=bg,
+            corner_radius=10,
+            height=24,
+        )
+
+    def _card(self, parent, corner_radius=14):
+        return ctk.CTkFrame(
+            parent,
+            corner_radius=corner_radius,
+            border_width=1,
+            border_color=("#E2E8F0", "#1E293B"),
+        )
+
+    def _clear(self, widget):
+        for child in widget.winfo_children():
+            child.destroy()
+
+    def _build_sidebar(self):
+        sidebar = ctk.CTkFrame(
+            self, width=230, corner_radius=0, fg_color=("#F8FAFC", "#0F172A")
+        )
+        sidebar.grid(row=0, column=0, rowspan=2, sticky="nsew")
+        sidebar.grid_rowconfigure(9, weight=1)
+
+        ctk.CTkLabel(
+            sidebar,
+            text="⬡  EventHub",
+            font=ctk.CTkFont(size=22, weight="bold"),
+            anchor="w",
+        ).grid(row=0, column=0, padx=22, pady=(26, 4), sticky="ew")
+
+        ctk.CTkLabel(
+            sidebar,
+            text="Event & Equipment Manager",
+            font=ctk.CTkFont(size=11),
+            text_color=COLORS["muted"],
+            anchor="w",
+        ).grid(row=1, column=0, padx=22, pady=(0, 22), sticky="ew")
+
+        if self.is_admin:
+            menu_items = [
+                ("dashboard", "📊  Dashboard"),
+                ("gudang", "📦  Gudang"),
+                ("event", "📅  Event"),
+                ("reservasi", "⚡  Reservasi & Queue"),
+                ("penyerahan", "🤝  Penyerahan"),
+                ("pengembalian", "↩️  Pengembalian"),
+                ("denda", "💳  Denda & Laporan"),
+            ]
+        else:
+            menu_items = [
+                ("dashboard", "📊  Dashboard"),
+                ("event", "📅  Event"),
+                ("reservasi", "⚡  Reservasi & Queue"),
+            ]
+
+        for idx, (key, label) in enumerate(menu_items, start=2):
+            btn = ctk.CTkButton(
+                sidebar,
+                text=label,
+                anchor="w",
+                height=42,
+                corner_radius=10,
+                font=ctk.CTkFont(size=13, weight="bold"),
+                fg_color="transparent",
+                text_color=("#334155", "#CBD5E1"),
+                hover_color=("#E2E8F0", "#1E293B"),
+                command=lambda k=key: self.show_page(k),
+            )
+            btn.grid(row=idx, column=0, padx=14, pady=3, sticky="ew")
+            self.nav_buttons[key] = btn
+
+        # Info User yang sedang login + Role + tombol Logout
+        user_box = ctk.CTkFrame(
+            sidebar, fg_color=("#E2E8F0", "#1E293B"), corner_radius=10
+        )
+        user_box.grid(row=9, column=0, padx=14, pady=(10, 6), sticky="sew")
+
+        ctk.CTkLabel(
+            user_box,
+            text=f"👤  {self.current_user.username}",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=(10, 0))
+        ctk.CTkLabel(
+            user_box,
+            text=self.current_user.email,
+            font=ctk.CTkFont(size=10),
+            text_color=COLORS["muted"],
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=(0, 2))
+
+        role_label = "Admin" if self.is_admin else "Penanggung Jawab"
+        ctk.CTkLabel(
+            user_box,
+            text=f"Role: {role_label}",
+            font=ctk.CTkFont(size=10, weight="bold"),
+            text_color=COLORS["accent"] if self.is_admin else COLORS["success"],
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=(0, 8))
+
+        ctk.CTkButton(
+            user_box,
+            text="Logout",
+            height=28,
+            fg_color=COLORS["danger"],
+            command=self.on_logout,
+        ).pack(fill="x", padx=10, pady=(0, 10))
+
+        # Footer toggle tema
+        theme_row = ctk.CTkFrame(sidebar, fg_color="transparent")
+        theme_row.grid(row=10, column=0, padx=18, pady=14, sticky="ew")
+        ctk.CTkLabel(
+            theme_row,
+            text="Dark Mode",
+            font=ctk.CTkFont(size=12),
+            text_color=COLORS["muted"],
+        ).pack(side="left")
+        self.theme_switch = ctk.CTkSwitch(
+            theme_row,
+            text="",
+            width=44,
+            command=lambda: ctk.set_appearance_mode(
+                "Dark" if self.theme_switch.get() else "Light"
+            ),
+        )
+        if ctk.get_appearance_mode() == "Dark":
+            self.theme_switch.select()
+        self.theme_switch.pack(side="right")
+
+    def _build_header(self):
+        header = ctk.CTkFrame(self, height=70, fg_color="transparent")
+        header.grid(row=0, column=1, sticky="ew", padx=24, pady=(16, 12))
+        header.grid_columnconfigure(0, weight=1)
+
+        self.header_title = ctk.CTkLabel(
+            header, text="Dashboard", font=ctk.CTkFont(size=24, weight="bold")
+        )
+        self.header_title.grid(row=0, column=0, sticky="w")
+
+        self.header_sub = ctk.CTkLabel(
+            header,
+            text="Ringkasan sistem peminjaman & inventaris",
+            font=ctk.CTkFont(size=12),
+            text_color=COLORS["muted"],
+        )
+        self.header_sub.grid(row=1, column=0, sticky="w")
+
+    def show_page(self, key):
+        if not self.is_admin and key not in ("dashboard", "event", "reservasi"):
+            messagebox.showwarning("Akses Ditolak", "Halaman ini hanya untuk Admin.")
+            return
+
+        titles = {
+            "dashboard": ("Dashboard", "Ringkasan sistem peminjaman & inventaris"),
+            "gudang": (
+                "Gudang & Equipment",
+                "Kelola stok, status, dan penyimpanan JSON",
+            ),
+            "event": (
+                ("Daftar Event (Pantau Admin)", "Admin hanya memantau jadwal event")
+                if self.is_admin
+                else ("Manajemen Event", "Buat dan kelola jadwal event")
+            ),
+            "reservasi": (
+                (
+                    "Priority Queue Reservasi",
+                    "Setujui atau tolak pengajuan berdasarkan bobot + FIFO",
+                )
+                if self.is_admin
+                else (
+                    "Reservasi & Priority Queue",
+                    "Ajukan reservasi dan tambahkan item equipment",
+                )
+            ),
+            "penyerahan": (
+                "Penyerahan Barang",
+                "Serah terima equipment untuk reservasi Approved",
+            ),
+            "pengembalian": (
+                "Pengembalian Barang",
+                "Catat kondisi barang & deteksi keterlambatan",
+            ),
+            "denda": (
+                "Denda & Laporan",
+                "Hitung denda, pelunasan, dan ekspor CSV",
+            ),
+        }
+        t, s = titles[key]
+        self.header_title.configure(text=t)
+        self.header_sub.configure(text=s)
+
+        for k, btn in self.nav_buttons.items():
+            if k == key:
+                btn.configure(fg_color=COLORS["accent"], text_color="#FFFFFF")
+            else:
+                btn.configure(
+                    fg_color="transparent", text_color=("#334155", "#CBD5E1")
+                )
+
+        for frame in self.pages.values():
+            frame.grid_forget()
+        self.pages[key].grid(row=0, column=0, sticky="nsew")
+        self.refresh_all()
+
+    # ----------------------------------------------------------
+    # HALAMAN 1: DASHBOARD
+    # ----------------------------------------------------------
+    def _build_page_dashboard(self):
+        page = ctk.CTkFrame(self.content, fg_color="transparent")
+        page.grid_columnconfigure((0, 1, 2, 3), weight=1)
+        page.grid_rowconfigure(1, weight=1)
+        self.pages["dashboard"] = page
+
+        self.kpi_eq = self._create_kpi_card(
+            page, 0, "Total Equipment", "0", COLORS["accent"]
+        )
+        self.kpi_ev = self._create_kpi_card(
+            page, 1, "Event Aktif", "0", COLORS["info"]
+        )
+        self.kpi_res = self._create_kpi_card(
+            page, 2, "Reservasi Pending", "0", COLORS["warning"]
+        )
+        self.kpi_denda = self._create_kpi_card(
+            page, 3, "Denda Belum Lunas", "Rp0", COLORS["danger"]
+        )
+
+        bottom = self._card(page)
+        bottom.grid(row=1, column=0, columnspan=4, sticky="nsew", pady=(18, 0))
+        ctk.CTkLabel(
+            bottom,
+            text="Antrean Prioritas Terbaru (Pending)",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).pack(anchor="w", padx=18, pady=(14, 6))
+        self.dash_queue_list = ctk.CTkScrollableFrame(
+            bottom, fg_color="transparent"
+        )
+        self.dash_queue_list.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+
+    def _create_kpi_card(self, parent, col, label, value, color):
+        card = self._card(parent)
+        card.grid(
+            row=0,
+            column=col,
+            sticky="ew",
+            padx=(0 if col == 0 else 8, 8 if col < 3 else 0),
+        )
+        bar = ctk.CTkFrame(card, height=4, fg_color=color, corner_radius=2)
+        bar.pack(fill="x", padx=14, pady=(12, 8))
+        ctk.CTkLabel(
+            card, text=label, font=ctk.CTkFont(size=12), text_color=COLORS["muted"]
+        ).pack(anchor="w", padx=16)
+        val_lbl = ctk.CTkLabel(
+            card, text=value, font=ctk.CTkFont(size=24, weight="bold")
+        )
+        val_lbl.pack(anchor="w", padx=16, pady=(2, 14))
+        return val_lbl
+
+    # ----------------------------------------------------------
+    # HALAMAN 2: GUDANG (KHUSUS ADMIN)
+    # ----------------------------------------------------------
+    def _build_page_gudang(self):
+        page = ctk.CTkFrame(self.content, fg_color="transparent")
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_columnconfigure(1, weight=2)
+        page.grid_rowconfigure(0, weight=1)
+        self.pages["gudang"] = page
+
+        form = self._card(page)
+        form.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        ctk.CTkLabel(
+            form,
+            text="Tambah Equipment",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).pack(anchor="w", padx=18, pady=(16, 10))
+        self.in_eq_nama = ctk.CTkEntry(
+            form, placeholder_text="Nama Equipment", height=38
+        )
+        self.in_eq_nama.pack(fill="x", padx=18, pady=5)
+        self.in_eq_stok = ctk.CTkEntry(
+            form, placeholder_text="Stok Total", height=38
+        )
+        self.in_eq_stok.pack(fill="x", padx=18, pady=5)
+        self.in_eq_bobot = ctk.CTkEntry(
+            form, placeholder_text="Bobot Prioritas (contoh: 3)", height=38
+        )
+        self.in_eq_bobot.pack(fill="x", padx=18, pady=5)
+        self.in_eq_status = ctk.CTkComboBox(
+            form, values=["Active", "Maintenance", "Inactive"], height=38
+        )
+        self.in_eq_status.set("Active")
+        self.in_eq_status.pack(fill="x", padx=18, pady=5)
+
+        ctk.CTkButton(
+            form,
+            text="+  Tambah Equipment",
+            height=40,
+            command=self.aksi_tambah_equipment,
+        ).pack(fill="x", padx=18, pady=(12, 6))
+        ctk.CTkButton(
+            form,
+            text="💾  Simpan ke JSON",
+            height=38,
+            fg_color="transparent",
+            border_width=1,
+            command=self.aksi_simpan_json,
+        ).pack(fill="x", padx=18, pady=6)
+
+        right = self._card(page)
+        right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        header = ctk.CTkFrame(right, fg_color="transparent")
+        header.pack(fill="x", padx=18, pady=(14, 6))
+        ctk.CTkLabel(
+            header,
+            text="Daftar Inventaris",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).pack(side="left")
+        self.search_eq = ctk.CTkEntry(
+            header, placeholder_text="Cari barang...", width=200, height=34
+        )
+        self.search_eq.pack(side="right")
+        self.search_eq.bind("<KeyRelease>", lambda _: self.refresh_gudang())
+
+        self.list_gudang = ctk.CTkScrollableFrame(right, fg_color="transparent")
+        self.list_gudang.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+
+    # ----------------------------------------------------------
+    # HALAMAN 3: EVENT (FORM HANYA UNTUK PJ)
+    # ----------------------------------------------------------
+    def _build_page_event(self):
+        page = ctk.CTkFrame(self.content, fg_color="transparent")
+        page.grid_rowconfigure(0, weight=1)
+        self.pages["event"] = page
+
+        if not self.is_admin:
+            page.grid_columnconfigure(0, weight=1)
+            page.grid_columnconfigure(1, weight=2)
+
+            form = self._card(page)
+            form.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+            ctk.CTkLabel(
+                form,
+                text="Tambah Event Baru",
+                font=ctk.CTkFont(size=16, weight="bold"),
+            ).pack(anchor="w", padx=18, pady=(16, 10))
+            self.in_ev_nama = ctk.CTkEntry(
+                form, placeholder_text="Nama Event", height=38
+            )
+            self.in_ev_nama.pack(fill="x", padx=18, pady=5)
+            self.in_ev_prodi = ctk.CTkEntry(
+                form, placeholder_text="Prodi / Unit", height=38
+            )
+            self.in_ev_prodi.pack(fill="x", padx=18, pady=5)
+            self.in_ev_lokasi = ctk.CTkEntry(
+                form, placeholder_text="Lokasi", height=38
+            )
+            self.in_ev_lokasi.pack(fill="x", padx=18, pady=5)
+            self.in_ev_start = ctk.CTkEntry(
+                form, placeholder_text="Tgl Mulai (YYYY-MM-DD)", height=38
+            )
+            self.in_ev_start.pack(fill="x", padx=18, pady=5)
+            self.in_ev_end = ctk.CTkEntry(
+                form, placeholder_text="Tgl Selesai (YYYY-MM-DD)", height=38
+            )
+            self.in_ev_end.pack(fill="x", padx=18, pady=5)
+            self.in_ev_bobot = ctk.CTkEntry(
+                form, placeholder_text="Bobot Prioritas (contoh: 10)", height=38
+            )
+            self.in_ev_bobot.pack(fill="x", padx=18, pady=5)
+
+            ctk.CTkButton(
+                form,
+                text="+  Simpan Event",
+                height=40,
+                command=self.aksi_tambah_event,
+            ).pack(fill="x", padx=18, pady=(12, 8))
+
+            right_col, right_padx = 1, (10, 0)
+        else:
+            page.grid_columnconfigure(0, weight=1)
+            right_col, right_padx = 0, (0, 0)
+
+        right = self._card(page)
+        right.grid(row=0, column=right_col, sticky="nsew", padx=right_padx)
+        header_lbl = (
+            "Daftar Event (Mode Pantau Admin)"
+            if self.is_admin
+            else "Daftar Event"
+        )
+        ctk.CTkLabel(
+            right, text=header_lbl, font=ctk.CTkFont(size=16, weight="bold")
+        ).pack(anchor="w", padx=18, pady=(14, 6))
+        self.list_event = ctk.CTkScrollableFrame(right, fg_color="transparent")
+        self.list_event.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+
+    # ----------------------------------------------------------
+    # HALAMAN 4: RESERVASI & PRIORITY QUEUE (FORM HANYA UNTUK PJ)
+    # ----------------------------------------------------------
+    def _build_page_reservasi(self):
+        page = ctk.CTkFrame(self.content, fg_color="transparent")
+        page.grid_rowconfigure(0, weight=1)
+        self.pages["reservasi"] = page
+
+        if not self.is_admin:
+            page.grid_columnconfigure(0, weight=1)
+            page.grid_columnconfigure(1, weight=2)
+
+            form = self._card(page)
+            form.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+            ctk.CTkLabel(
+                form, text="Buat Reservasi", font=ctk.CTkFont(size=16, weight="bold")
+            ).pack(anchor="w", padx=18, pady=(16, 8))
+            self.cb_res_event = ctk.CTkComboBox(form, values=[""], height=38)
+            self.cb_res_event.pack(fill="x", padx=18, pady=4)
+            ctk.CTkButton(
+                form,
+                text="+  Buat Reservasi",
+                height=38,
+                command=self.aksi_buat_reservasi,
+            ).pack(fill="x", padx=18, pady=(6, 16))
+
+            ctk.CTkLabel(
+                form,
+                text="Tambah Item Equipment",
+                font=ctk.CTkFont(size=15, weight="bold"),
+            ).pack(anchor="w", padx=18, pady=(6, 6))
+            self.cb_res_id = ctk.CTkComboBox(form, values=[""], height=38)
+            self.cb_res_id.pack(fill="x", padx=18, pady=4)
+            self.cb_res_eq = ctk.CTkComboBox(form, values=[""], height=38)
+            self.cb_res_eq.pack(fill="x", padx=18, pady=4)
+            self.in_res_qty = ctk.CTkEntry(
+                form, placeholder_text="Jumlah pinjam", height=38
+            )
+            self.in_res_qty.pack(fill="x", padx=18, pady=4)
+            ctk.CTkButton(
+                form,
+                text="Tambah ke Reservasi",
+                height=38,
+                command=self.aksi_tambah_item_reservasi,
+            ).pack(fill="x", padx=18, pady=8)
+
+            right_col, right_padx = 1, (10, 0)
+        else:
+            page.grid_columnconfigure(0, weight=1)
+            right_col, right_padx = 0, (0, 0)
+
+        right = self._card(page)
+        right.grid(row=0, column=right_col, sticky="nsew", padx=right_padx)
+        ctk.CTkLabel(
+            right,
+            text="Priority Queue & Daftar Reservasi",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).pack(anchor="w", padx=18, pady=(14, 6))
+        self.list_reservasi = ctk.CTkScrollableFrame(
+            right, fg_color="transparent"
+        )
+        self.list_reservasi.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+
+    # ----------------------------------------------------------
+    # HALAMAN 5: PENYERAHAN (KHUSUS ADMIN)
+    # ----------------------------------------------------------
+    def _build_page_penyerahan(self):
+        page = self._card(self.content)
+        self.pages["penyerahan"] = page
+
+        top = ctk.CTkFrame(page, fg_color="transparent")
+        top.pack(fill="x", padx=18, pady=16)
+        self.cb_serah_res = ctk.CTkComboBox(
+            top, values=[""], width=280, height=38
+        )
+        self.cb_serah_res.pack(side="left", padx=(0, 8))
+        self.in_serah_penerima = ctk.CTkEntry(
+            top, placeholder_text="Nama Penerima", width=180, height=38
+        )
+        self.in_serah_penerima.pack(side="left", padx=4)
+        self.in_serah_petugas = ctk.CTkEntry(
+            top, placeholder_text="Nama Petugas", width=180, height=38
+        )
+        self.in_serah_petugas.pack(side="left", padx=4)
+        ctk.CTkButton(
+            top,
+            text="+ Buat Penyerahan",
+            height=38,
+            command=self.aksi_buat_penyerahan,
+        ).pack(side="left", padx=(8, 0))
+
+        self.list_penyerahan = ctk.CTkScrollableFrame(
+            page, fg_color="transparent"
+        )
+        self.list_penyerahan.pack(
+            fill="both", expand=True, padx=14, pady=(0, 14)
+        )
+
+    # ----------------------------------------------------------
+    # HALAMAN 6: PENGEMBALIAN (KHUSUS ADMIN)
+    # ----------------------------------------------------------
+    def _build_page_pengembalian(self):
+        page = self._card(self.content)
+        self.pages["pengembalian"] = page
+
+        top = ctk.CTkFrame(page, fg_color="transparent")
+        top.pack(fill="x", padx=18, pady=16)
+        self.cb_kembali_res = ctk.CTkComboBox(
+            top, values=[""], width=300, height=38
+        )
+        self.cb_kembali_res.pack(side="left", padx=(0, 8))
+        self.in_kembali_tgl = ctk.CTkEntry(
+            top, placeholder_text="Tgl Kembali (YYYY-MM-DD)", width=210, height=38
+        )
+        self.in_kembali_tgl.pack(side="left", padx=4)
+        ctk.CTkButton(
+            top,
+            text="+ Catat Pengembalian",
+            height=38,
+            command=self.aksi_buat_pengembalian,
+        ).pack(side="left", padx=(8, 0))
+
+        self.list_pengembalian = ctk.CTkScrollableFrame(
+            page, fg_color="transparent"
+        )
+        self.list_pengembalian.pack(
+            fill="both", expand=True, padx=14, pady=(0, 14)
+        )
+
+    # ----------------------------------------------------------
+    # HALAMAN 7: DENDA & LAPORAN (KHUSUS ADMIN)
+    # ----------------------------------------------------------
+    def _build_page_denda(self):
+        page = self._card(self.content)
+        self.pages["denda"] = page
+
+        top = ctk.CTkFrame(page, fg_color="transparent")
+        top.pack(fill="x", padx=18, pady=16)
+        self.cb_denda_pgb = ctk.CTkComboBox(
+            top, values=[""], width=240, height=38
+        )
+        self.cb_denda_pgb.pack(side="left", padx=(0, 8))
+        self.in_denda_tarif = ctk.CTkEntry(
+            top, placeholder_text="Tarif/hari (50000)", width=150, height=38
+        )
+        self.in_denda_tarif.pack(side="left", padx=4)
+        ctk.CTkButton(
+            top, text="+ Denda Telat", height=38, command=self.aksi_denda_telat
+        ).pack(side="left", padx=6)
+        ctk.CTkButton(
+            top,
+            text="📄 Export CSV Gudang & Denda",
+            height=38,
+            fg_color=COLORS["success"],
+            command=self.aksi_export_csv,
+        ).pack(side="right")
+
+        self.list_denda = ctk.CTkScrollableFrame(page, fg_color="transparent")
+        self.list_denda.pack(fill="both", expand=True, padx=14, pady=(0, 14))
+
+    # ----------------------------------------------------------
+    # AKSI (EVENT HANDLERS)
+    # ----------------------------------------------------------
+    def aksi_tambah_equipment(self):
+        if not self._wajib_admin("Menambah equipment"):
+            return
+        try:
+            nama = self.in_eq_nama.get().strip()
+            stok = int(self.in_eq_stok.get().strip())
+            bobot = int(self.in_eq_bobot.get().strip() or 1)
+            status = self.in_eq_status.get()
+            if not nama:
+                raise ValueError("Nama equipment wajib diisi")
+            eq = Equipment(
+                self.state_ids["eq"],
+                nama,
+                stok_total=stok,
+                status=status,
+                bobot=bobot,
+            )
+            self.gudang_service.tambah_equipment(eq)
+            self.state_ids["eq"] += 1
+            self.in_eq_nama.delete(0, "end")
+            self.in_eq_stok.delete(0, "end")
+            self.in_eq_bobot.delete(0, "end")
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror("Gagal", str(e))
+
+    def aksi_simpan_json(self):
+        if not self._wajib_admin("Menyimpan data gudang"):
+            return
+        self.gudang_storage.simpan_equipment(
+            self.gudang_service.list_semua_equipment()
+        )
+        messagebox.showinfo(
+            "Tersimpan", "Data gudang berhasil disimpan ke data/gudang.json"
+        )
+
+    def aksi_tambah_event(self):
+        if not self._wajib_pj("Membuat event"):
+            return
+        try:
+            nama = self.in_ev_nama.get().strip()
+            prodi = self.in_ev_prodi.get().strip()
+            lokasi = self.in_ev_lokasi.get().strip()
+            start = datetime.strptime(self.in_ev_start.get().strip(), "%Y-%m-%d")
+            end = datetime.strptime(self.in_ev_end.get().strip(), "%Y-%m-%d")
+            bobot = int(self.in_ev_bobot.get().strip() or 1)
+            if not all([nama, prodi, lokasi]):
+                raise ValueError("Nama, prodi, dan lokasi wajib diisi")
+            ev = Event(
+                self.state_ids["ev"],
+                nama,
+                "-",
+                prodi,
+                lokasi,
+                start,
+                end,
+                bobot,
+                "Draft",
+            )
+            self.events.append(ev)
+            self.state_ids["ev"] += 1
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror("Gagal", str(e))
+
+    def aksi_buat_reservasi(self):
+        if not self._wajib_pj("Membuat reservasi"):
+            return
+        try:
+            ev_id = int(self.cb_res_event.get().split(" - ")[0])
+            ev = next(e for e in self.events if e.event_id == ev_id)
+            self.reservasi_service.buat_reservasi(ev)
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror("Gagal", str(e))
+
+    def aksi_tambah_item_reservasi(self):
+        if not self._wajib_pj("Menambah item reservasi"):
+            return
+        try:
+            res_id = int(
+                self.cb_res_id.get().split(" - ")[0].replace("#", "")
+            )
+            eq_id = int(self.cb_res_eq.get().split(" - ")[0])
+            qty = int(self.in_res_qty.get().strip())
+            eq = self.gudang_service.get_by_id(eq_id)
+            self.reservasi_service.tambah_equipment_ke_reservasi(res_id, eq, qty)
+            self.in_res_qty.delete(0, "end")
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror("Gagal", str(e))
+
+    def aksi_setujui(self, res_id):
+        if not self._wajib_admin("Menyetujui reservasi"):
+            return
+        try:
+            self.reservasi_service.setujui_reservasi(res_id)
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror("Gagal Menyetujui", str(e))
+
+    def aksi_tolak(self, res_id):
+        if not self._wajib_admin("Menolak reservasi"):
+            return
+        try:
+            self.reservasi_service.tolak_reservasi(res_id)
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror("Gagal", str(e))
+
+    def aksi_buat_penyerahan(self):
+        if not self._wajib_admin("Mencatat penyerahan"):
+            return
+        try:
+            res_id = int(
+                self.cb_serah_res.get().split(" - ")[0].replace("#", "")
+            )
+            res = self.reservasi_service.get_by_id(res_id)
+            penerima = self.in_serah_penerima.get().strip() or "PJ Event"
+            petugas = (
+                self.in_serah_petugas.get().strip()
+                or self.current_user.username
+            )
+            p = self.penyerahan_service.buat_penyerahan(res, penerima, petugas)
+            for item in res.detail_items:
+                self.penyerahan_service.catat_barang_diserahkan(
+                    p.penyerahan_id, item.equipment, item.jumlah
+                )
+            self.penyerahan_service.konfirmasi_penyerahan(p.penyerahan_id)
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror("Gagal", str(e))
+
+    def aksi_buat_pengembalian(self):
+        if not self._wajib_admin("Mencatat pengembalian"):
+            return
+        try:
+            res_id = int(
+                self.cb_kembali_res.get().split(" - ")[0].replace("#", "")
+            )
+            res = self.reservasi_service.get_by_id(res_id)
+            tgl_str = self.in_kembali_tgl.get().strip()
+            tgl = (
+                datetime.strptime(tgl_str, "%Y-%m-%d")
+                if tgl_str
+                else datetime.now()
+            )
+            p = self.pengembalian_service.buat_pengembalian(
+                res, tanggal_kembali=tgl
+            )
+            for item in res.detail_items:
+                self.pengembalian_service.catat_barang_kembali(
+                    p.pengembalian_id, item.equipment, item.jumlah, "Baik"
+                )
+            self.pengembalian_service.selesaikan_pengembalian(p.pengembalian_id)
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror("Gagal", str(e))
+
+    def aksi_denda_telat(self):
+        if not self._wajib_admin("Membuat denda"):
+            return
+        try:
+            pgb_id = int(
+                self.cb_denda_pgb.get().split(" - ")[0].replace("#", "")
+            )
+            pgb = self.pengembalian_service.get_by_id(pgb_id)
+            tarif = int(self.in_denda_tarif.get().strip() or 50000)
+            self.denda_service.buat_denda_keterlambatan(
+                pgb, tarif_per_hari=tarif
+            )
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror("Gagal", str(e))
+
+    def aksi_lunasi(self, denda_id):
+        if not self._wajib_admin("Melunasi denda"):
+            return
+        try:
+            self.denda_service.lunasi_denda(denda_id)
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror("Gagal", str(e))
+
+    def aksi_export_csv(self):
+        if not self._wajib_admin("Mengekspor laporan CSV"):
+            return
+        p1 = self.laporan_service.export_laporan_gudang_csv(
+            self.gudang_service.list_semua_equipment()
+        )
+        p2 = self.laporan_service.export_laporan_denda_csv(
+            self.denda_service.list_denda()
+        )
+        messagebox.showinfo(
+            "Export Berhasil", f"Laporan disimpan:\n- {p1}\n- {p2}"
+        )
+
+    # ----------------------------------------------------------
+    # REFRESH SEMUA TAMPILAN
+    # ----------------------------------------------------------
+    def refresh_all(self):
+        eq_list = self.gudang_service.list_semua_equipment()
+        queue = self.reservasi_service.get_priority_queue()
+        total_denda = self.denda_service.hitung_total_denda_belum_lunas()
+
+        self.kpi_eq.configure(text=str(len(eq_list)))
+        self.kpi_ev.configure(text=str(len(self.events)))
+        self.kpi_res.configure(text=str(len(queue)))
+        self.kpi_denda.configure(text=f"Rp{total_denda:,}")
+
+        self._clear(self.dash_queue_list)
+        if not queue:
+            ctk.CTkLabel(
+                self.dash_queue_list,
+                text="Belum ada reservasi Pending.",
+                text_color=COLORS["muted"],
+            ).pack(pady=20)
+        for idx, r in enumerate(queue, start=1):
+            row = self._card(self.dash_queue_list, corner_radius=10)
+            row.pack(fill="x", pady=4, padx=4)
+            ctk.CTkLabel(
+                row,
+                text=f"#{idx}   Res #{r.reservasi_id} — {r.event.nama}   |   Bobot: {r.hitung_bobot_kerugian()}",
+                font=ctk.CTkFont(size=13, weight="bold"),
+            ).pack(side="left", padx=14, pady=12)
+            self._badge(row, r.status).pack(side="right", padx=14)
+
+        self.refresh_event()
+        self.refresh_reservasi()
+
+        if self.is_admin:
+            self.refresh_gudang()
+            self.refresh_penyerahan()
+            self.refresh_pengembalian()
+            self.refresh_denda()
+
+    def refresh_gudang(self):
+        self._clear(self.list_gudang)
+        kw = self.search_eq.get().strip().lower()
+        for eq in self.gudang_service.list_semua_equipment():
+            if kw and kw not in eq.nama.lower():
+                continue
+            row = self._card(self.list_gudang, corner_radius=10)
+            row.pack(fill="x", pady=4, padx=4)
+            ctk.CTkLabel(
+                row,
+                text=f"[{eq.equipment_id}]  {eq.nama}",
+                font=ctk.CTkFont(size=13, weight="bold"),
+            ).pack(side="left", padx=14, pady=12)
+            self._badge(row, eq.status).pack(side="right", padx=14)
+            ctk.CTkLabel(
+                row,
+                text=f"Stok: {eq.stok_total}   •   Bobot: {eq.bobot}",
+                text_color=COLORS["muted"],
+                font=ctk.CTkFont(size=12),
+            ).pack(side="right", padx=10)
+
+    def refresh_event(self):
+        self._clear(self.list_event)
+        for ev in self.events:
+            row = self._card(self.list_event, corner_radius=10)
+            row.pack(fill="x", pady=4, padx=4)
+            ctk.CTkLabel(
+                row,
+                text=f"[{ev.event_id}] {ev.nama}  •  {ev.lokasi} ({ev.start_date.strftime('%d %b %Y')})",
+                font=ctk.CTkFont(size=13, weight="bold"),
+            ).pack(side="left", padx=14, pady=12)
+            self._badge(row, ev.status).pack(side="right", padx=14)
+
+    def refresh_reservasi(self):
+        if not self.is_admin:
+            ev_vals = [f"{e.event_id} - {e.nama}" for e in self.events] or [""]
+            self.cb_res_event.configure(values=ev_vals)
+            self.cb_res_event.set(ev_vals[0])
+
+            res_vals = [
+                f"#{r.reservasi_id} - {r.event.nama}"
+                for r in self.reservasi_service.reservasi_list
+            ] or [""]
+            self.cb_res_id.configure(values=res_vals)
+            self.cb_res_id.set(res_vals[0])
+
+            eq_vals = [
+                f"{e.equipment_id} - {e.nama}"
+                for e in self.gudang_service.list_semua_equipment()
+            ] or [""]
+            self.cb_res_eq.configure(values=eq_vals)
+            self.cb_res_eq.set(eq_vals[0])
+
+        self._clear(self.list_reservasi)
+        ordered = self.reservasi_service.get_priority_queue() + [
+            r
+            for r in self.reservasi_service.reservasi_list
+            if r.status != "Pending"
+        ]
+        for r in ordered:
+            row = self._card(self.list_reservasi, corner_radius=10)
+            row.pack(fill="x", pady=4, padx=4)
+            items_txt = (
+                ", ".join(
+                    f"{i.equipment.nama} ({i.jumlah})" for i in r.detail_items
+                )
+                or "Belum ada item"
+            )
+            info = ctk.CTkFrame(row, fg_color="transparent")
+            info.pack(side="left", padx=14, pady=10)
+            ctk.CTkLabel(
+                info,
+                text=f"Res #{r.reservasi_id} — {r.event.nama}   |   Bobot: {r.hitung_bobot_kerugian()}",
+                font=ctk.CTkFont(size=13, weight="bold"),
+            ).pack(anchor="w")
+            ctk.CTkLabel(
+                info,
+                text=items_txt,
+                font=ctk.CTkFont(size=11),
+                text_color=COLORS["muted"],
+            ).pack(anchor="w")
+
+            self._badge(row, r.status).pack(side="right", padx=(6, 14))
+            if r.status == "Pending" and self.is_admin:
+                ctk.CTkButton(
+                    row,
+                    text="Tolak",
+                    width=62,
+                    height=28,
+                    fg_color=COLORS["danger"],
+                    command=lambda rid=r.reservasi_id: self.aksi_tolak(rid),
+                ).pack(side="right", padx=3)
+                ctk.CTkButton(
+                    row,
+                    text="Setujui",
+                    width=68,
+                    height=28,
+                    fg_color=COLORS["success"],
+                    command=lambda rid=r.reservasi_id: self.aksi_setujui(rid),
+                ).pack(side="right", padx=3)
+
+    def refresh_penyerahan(self):
+        approved = [
+            f"#{r.reservasi_id} - {r.event.nama}"
+            for r in self.reservasi_service.reservasi_list
+            if r.status == "Approved"
+        ] or [""]
+        self.cb_serah_res.configure(values=approved)
+        self.cb_serah_res.set(approved[0])
+        self._clear(self.list_penyerahan)
+        for p in self.penyerahan_service.list_penyerahan():
+            row = self._card(self.list_penyerahan, corner_radius=10)
+            row.pack(fill="x", pady=4, padx=4)
+            ctk.CTkLabel(
+                row,
+                text=f"Penyerahan #{p.penyerahan_id}  •  Res #{p.reservasi.reservasi_id}  •  Penerima: {p.penerima}",
+                font=ctk.CTkFont(size=13, weight="bold"),
+            ).pack(side="left", padx=14, pady=12)
+            self._badge(row, p.status).pack(side="right", padx=14)
+
+    def refresh_pengembalian(self):
+        approved = [
+            f"#{r.reservasi_id} - {r.event.nama}"
+            for r in self.reservasi_service.reservasi_list
+            if r.status == "Approved"
+        ] or [""]
+        self.cb_kembali_res.configure(values=approved)
+        self.cb_kembali_res.set(approved[0])
+        self._clear(self.list_pengembalian)
+        for p in self.pengembalian_service.list_pengembalian():
+            row = self._card(self.list_pengembalian, corner_radius=10)
+            row.pack(fill="x", pady=4, padx=4)
+            telat = (
+                f"Terlambat {p.hitung_hari_terlambat()} hari"
+                if p.is_terlambat()
+                else "Tepat waktu"
+            )
+            ctk.CTkLabel(
+                row,
+                text=f"Pengembalian #{p.pengembalian_id}  •  Res #{p.reservasi.reservasi_id}  •  {telat}",
+                font=ctk.CTkFont(size=13, weight="bold"),
+            ).pack(side="left", padx=14, pady=12)
+            self._badge(row, p.status).pack(side="right", padx=14)
+
+    def refresh_denda(self):
+        pgb_vals = [
+            f"#{p.pengembalian_id} - Res #{p.reservasi.reservasi_id}"
+            for p in self.pengembalian_service.list_pengembalian()
+        ] or [""]
+        self.cb_denda_pgb.configure(values=pgb_vals)
+        self.cb_denda_pgb.set(pgb_vals[0])
+        self._clear(self.list_denda)
+        for d in self.denda_service.list_denda():
+            row = self._card(self.list_denda, corner_radius=10)
+            row.pack(fill="x", pady=4, padx=4)
+            ctk.CTkLabel(
+                row,
+                text=f"Denda #{d.denda_id} ({d.get_jenis_denda()})  •  Rp{d.nominal:,}",
+                font=ctk.CTkFont(size=13, weight="bold"),
+            ).pack(side="left", padx=14, pady=12)
+            self._badge(row, d.status).pack(side="right", padx=14)
+            if d.status == "Belum Lunas":
+                ctk.CTkButton(
+                    row,
+                    text="Lunasi",
+                    width=70,
+                    height=28,
+                    fg_color=COLORS["success"],
+                    command=lambda did=d.denda_id: self.aksi_lunasi(did),
+                ).pack(side="right", padx=6)
+
+
+# ==========================================================
+# 3. CONTROLLER UTAMA (AUTH <-> DASHBOARD)
+# ==========================================================
+class MainApp(ctk.CTk):
+    """Window utama yang mengatur perpindahan AuthView <-> Dashboard."""
+
     def __init__(self):
         super().__init__()
-        self.title("Event and Equipment Management")
-        self.geometry("1100x760")
-        ctk.set_appearance_mode("System")
+        ctk.set_appearance_mode("Dark")
         ctk.set_default_color_theme("blue")
 
-        self.event_service = EventService()
-        gudang = Gudang("GDG-001", "Gudang Utama")
-        self.gudang_service = GudangService(gudang)
-        self.reservasi_service = ReservasiService(
-            self.gudang_service, self.event_service
-        )
-        self.penyerahan_service = PenyerahanService(
-            self.gudang_service, self.reservasi_service
-        )
+        self.title("Event & Equipment Hub")
+        self.geometry("1280x800")
+        self.minsize(1100, 700)
 
-        judul = ctk.CTkLabel(
-            self, text="Event and Equipment Management",
-            font=ctk.CTkFont(size=24, weight="bold")
-        )
-        judul.pack(pady=(18, 8))
+        # AuthService (1 akun admin otomatis dibuat di AuthService.__init__)
+        self.auth_service = AuthService()
 
-        self.tab = ctk.CTkTabview(self)
-        self.tab.pack(fill="both", expand=True, padx=18, pady=12)
-        self.tab_event = self.tab.add("Event")
-        self.tab_equipment = self.tab.add("Equipment")
-        self.tab_reservasi = self.tab.add("Reservasi")
-        self.tab_antrean = self.tab.add("Antrean Prioritas")
-        self.tab_penyerahan = self.tab.add("Penyerahan")
+        # Shared services agar data tetap tersimpan saat logout/ganti akun
+        self.services = {
+            "gudang": GudangService(),
+            "reservasi": ReservasiService(),
+            "penyerahan": PenyerahanService(),
+            "pengembalian": PengembalianService(),
+            "denda": DendaService(),
+            "storage": GudangStorage("data/gudang.json"),
+            "laporan": LaporanService("laporan"),
+            "events": [],
+            "ids": {"eq": 1, "ev": 1},
+        }
+        self._seed_data_awal()
 
-        self.buat_tab_event()
-        self.buat_tab_equipment()
-        self.buat_tab_reservasi()
-        self.buat_tab_antrean()
-        self.buat_tab_penyerahan()
-        self.perbarui_semua()
+        self.current_view = None
+        self.show_auth()
 
-    def buat_field(self, parent, teks, baris, kolom):
-        label = ctk.CTkLabel(parent, text=teks)
-        label.grid(row=baris * 2, column=kolom, sticky="w", padx=8, pady=(6, 0))
-        masukan = ctk.CTkEntry(parent, width=220)
-        masukan.grid(
-            row=baris * 2 + 1, column=kolom, sticky="ew",
-            padx=8, pady=(0, 5)
-        )
-        return masukan
-
-    def buat_kotak_teks(self, parent):
-        kotak = ctk.CTkTextbox(parent, width=500, height=490)
-        kotak.pack(fill="both", expand=True, padx=8, pady=8)
-        kotak.configure(state="disabled")
-        return kotak
-
-    def isi_kotak_teks(self, kotak, teks):
-        kotak.configure(state="normal")
-        kotak.delete("1.0", "end")
-        kotak.insert("1.0", teks)
-        kotak.configure(state="disabled")
-
-    def buat_tab_event(self):
-        self.tab_event.grid_columnconfigure(0, weight=1)
-        self.tab_event.grid_columnconfigure(1, weight=1)
-        form = ctk.CTkFrame(self.tab_event)
-        form.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
-        form.grid_columnconfigure(0, weight=1)
-        form.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(
-            form, text="Tambah event",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).grid(row=0, column=0, columnspan=2, pady=8)
-
-        self.nim_pj = self.buat_field(form, "NIM penanggung jawab", 1, 0)
-        self.nama_pj = self.buat_field(form, "Nama penanggung jawab", 1, 1)
-        self.prodi_pj = self.buat_field(form, "Prodi penanggung jawab", 2, 0)
-        self.fakultas_pj = self.buat_field(form, "Fakultas penanggung jawab", 2, 1)
-        self.nama_event = self.buat_field(form, "Nama event", 3, 0)
-        self.prodi_event = self.buat_field(form, "Prodi event", 3, 1)
-        self.lokasi_event = self.buat_field(form, "Lokasi", 4, 0)
-        self.mulai_event = self.buat_field(form, "Tanggal mulai dd-mm-yyyy", 4, 1)
-        self.selesai_event = self.buat_field(form, "Tanggal selesai dd-mm-yyyy", 5, 0)
-        self.deskripsi_event = self.buat_field(form, "Deskripsi", 5, 1)
-
-        tombol_tambah = ctk.CTkButton(
-            form, text="Simpan event", command=self.buat_event
-        )
-        tombol_tambah.grid(
-            row=12, column=0, columnspan=2, padx=8, pady=12, sticky="ew"
-        )
-
-        daftar = ctk.CTkFrame(self.tab_event)
-        daftar.grid(row=0, column=1, sticky="nsew", padx=8, pady=8)
-        ctk.CTkLabel(
-            daftar, text="Daftar event",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(8, 2))
-        self.event_terpilih = ctk.CTkComboBox(daftar, values=[""])
-        self.event_terpilih.pack(fill="x", padx=8, pady=6)
-        tombol = ctk.CTkFrame(daftar, fg_color="transparent")
-        tombol.pack(fill="x", padx=8)
-        ctk.CTkButton(
-            tombol, text="Muat ulang", command=self.perbarui_event
-        ).pack(side="left", expand=True, fill="x", padx=(0, 4))
-        ctk.CTkButton(
-            tombol, text="Hapus event", command=self.hapus_event
-        ).pack(side="left", expand=True, fill="x", padx=(4, 0))
-        self.kotak_event = self.buat_kotak_teks(daftar)
-
-    def buat_tab_equipment(self):
-        self.tab_equipment.grid_columnconfigure(0, weight=1)
-        self.tab_equipment.grid_columnconfigure(1, weight=1)
-        form = ctk.CTkFrame(self.tab_equipment)
-        form.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
-        ctk.CTkLabel(
-            form, text="Tambah equipment",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(10, 4))
-        self.nama_equipment = ctk.CTkEntry(form, placeholder_text="Nama")
-        self.nama_equipment.pack(fill="x", padx=10, pady=5)
-        self.deskripsi_equipment = ctk.CTkEntry(
-            form, placeholder_text="Deskripsi"
-        )
-        self.deskripsi_equipment.pack(fill="x", padx=10, pady=5)
-        self.kategori_equipment = ctk.CTkComboBox(
-            form, values=["Umum", "Audio", "Visual", "Furniture"]
-        )
-        self.kategori_equipment.set("Umum")
-        self.kategori_equipment.pack(fill="x", padx=10, pady=5)
-        self.detail_equipment = ctk.CTkEntry(
-            form, placeholder_text="Tipe perangkat, ukuran layar, atau material"
-        )
-        self.detail_equipment.pack(fill="x", padx=10, pady=5)
-        self.stok_awal = ctk.CTkEntry(form, placeholder_text="Stok awal")
-        self.stok_awal.pack(fill="x", padx=10, pady=5)
-        ctk.CTkButton(
-            form, text="Simpan equipment", command=self.tambah_equipment
-        ).pack(fill="x", padx=10, pady=8)
-
-        ctk.CTkLabel(
-            form, text="Ubah stok",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(18, 4))
-        self.equipment_terpilih = ctk.CTkComboBox(form, values=[""])
-        self.equipment_terpilih.pack(fill="x", padx=10, pady=5)
-        self.perubahan_stok = ctk.CTkEntry(
-            form, placeholder_text="Jumlah perubahan, contoh 2 atau -1"
-        )
-        self.perubahan_stok.pack(fill="x", padx=10, pady=5)
-        ctk.CTkButton(
-            form, text="Ubah stok", command=self.ubah_stok
-        ).pack(fill="x", padx=10, pady=5)
-
-        daftar = ctk.CTkFrame(self.tab_equipment)
-        daftar.grid(row=0, column=1, sticky="nsew", padx=8, pady=8)
-        ctk.CTkLabel(
-            daftar, text="Daftar equipment",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(8, 2))
-        self.cari_equipment_entry = ctk.CTkEntry(
-            daftar, placeholder_text="Cari nama equipment"
-        )
-        self.cari_equipment_entry.pack(fill="x", padx=8, pady=5)
-        ctk.CTkButton(
-            daftar, text="Cari", command=self.cari_equipment
-        ).pack(fill="x", padx=8, pady=4)
-        ctk.CTkButton(
-            daftar, text="Tampilkan semua", command=self.perbarui_equipment
-        ).pack(fill="x", padx=8, pady=4)
-        self.kotak_equipment = self.buat_kotak_teks(daftar)
-
-    def buat_tab_reservasi(self):
-        self.tab_reservasi.grid_columnconfigure(0, weight=1)
-        self.tab_reservasi.grid_columnconfigure(1, weight=1)
-        form = ctk.CTkFrame(self.tab_reservasi)
-        form.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
-        ctk.CTkLabel(
-            form, text="Buat reservasi",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(10, 4))
-        self.event_reservasi = ctk.CTkComboBox(form, values=[""])
-        self.event_reservasi.pack(fill="x", padx=10, pady=5)
-        self.prioritas_reservasi = ctk.CTkComboBox(
-            form, values=PRIORITAS_TERSEDIA
-        )
-        self.prioritas_reservasi.set("Sedang")
-        self.prioritas_reservasi.pack(fill="x", padx=10, pady=5)
-        ctk.CTkButton(
-            form, text="Buat reservasi", command=self.buat_reservasi
-        ).pack(fill="x", padx=10, pady=5)
-
-        ctk.CTkLabel(
-            form, text="Tambah equipment ke reservasi",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(20, 4))
-        self.reservasi_terpilih = ctk.CTkComboBox(form, values=[""])
-        self.reservasi_terpilih.pack(fill="x", padx=10, pady=5)
-        self.equipment_reservasi = ctk.CTkComboBox(form, values=[""])
-        self.equipment_reservasi.pack(fill="x", padx=10, pady=5)
-        self.quantity_reservasi = ctk.CTkEntry(
-            form, placeholder_text="Quantity"
-        )
-        self.quantity_reservasi.pack(fill="x", padx=10, pady=5)
-        ctk.CTkButton(
-            form, text="Tambah equipment", command=self.tambah_detail
-        ).pack(fill="x", padx=10, pady=5)
-
-        self.status_reservasi = ctk.CTkComboBox(
-            form, values=["Approved", "Cancelled", "Completed"]
-        )
-        self.status_reservasi.set("Approved")
-        self.status_reservasi.pack(fill="x", padx=10, pady=(18, 5))
-        ctk.CTkButton(
-            form, text="Ubah status", command=self.ubah_status_reservasi
-        ).pack(fill="x", padx=10, pady=5)
-        ctk.CTkButton(
-            form, text="Ajukan persetujuan (Auto Waitlist)",
-            command=self.ajukan_persetujuan_reservasi
-        ).pack(fill="x", padx=10, pady=5)
-        self.ubah_prioritas_combo = ctk.CTkComboBox(
-            form, values=PRIORITAS_TERSEDIA
-        )
-        self.ubah_prioritas_combo.set("Tinggi")
-        self.ubah_prioritas_combo.pack(fill="x", padx=10, pady=(12, 5))
-        ctk.CTkButton(
-            form, text="Ubah prioritas",
-            command=self.ubah_prioritas_reservasi
-        ).pack(fill="x", padx=10, pady=5)
-
-        daftar = ctk.CTkFrame(self.tab_reservasi)
-        daftar.grid(row=0, column=1, sticky="nsew", padx=8, pady=8)
-        ctk.CTkLabel(
-            daftar, text="Daftar reservasi",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(8, 2))
-        ctk.CTkButton(
-            daftar, text="Muat ulang", command=self.perbarui_reservasi
-        ).pack(fill="x", padx=8, pady=5)
-        self.kotak_reservasi = self.buat_kotak_teks(daftar)
-
-    def buat_tab_antrean(self):
-        self.tab_antrean.grid_columnconfigure(0, weight=1)
-        self.tab_antrean.grid_columnconfigure(1, weight=1)
-        self.tab_antrean.grid_rowconfigure(0, weight=1)
-
-        panel_pending = ctk.CTkFrame(self.tab_antrean)
-        panel_pending.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
-        ctk.CTkLabel(
-            panel_pending, text="Antrean Prioritas (Pending)",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(8, 2))
-        ctk.CTkLabel(
-            panel_pending,
-            text="Urutan: Prioritas (Tinggi/Sedang/Rendah), tanggal event terdekat, lalu FIFO",
-            text_color="gray"
-        ).pack(pady=(0, 6))
-        tombol_pending = ctk.CTkFrame(panel_pending, fg_color="transparent")
-        tombol_pending.pack(fill="x", padx=8, pady=4)
-        ctk.CTkButton(
-            tombol_pending, text="Proses Teratas",
-            command=self.proses_antrean_berikutnya
-        ).pack(side="left", expand=True, fill="x", padx=(0, 4))
-        ctk.CTkButton(
-            tombol_pending, text="Proses Semua",
-            command=self.proses_semua_antrean
-        ).pack(side="left", expand=True, fill="x", padx=4)
-        ctk.CTkButton(
-            tombol_pending, text="Muat ulang",
-            command=self.perbarui_antrean
-        ).pack(side="left", expand=True, fill="x", padx=(4, 0))
-        self.kotak_antrean = self.buat_kotak_teks(panel_pending)
-
-        panel_waitlist = ctk.CTkFrame(self.tab_antrean)
-        panel_waitlist.grid(row=0, column=1, sticky="nsew", padx=8, pady=8)
-        ctk.CTkLabel(
-            panel_waitlist, text="Waitlist (Menunggu Stok)",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(8, 2))
-        ctk.CTkLabel(
-            panel_waitlist,
-            text="Otomatis dipromosikan menjadi Approved saat stok mencukupi",
-            text_color="gray"
-        ).pack(pady=(0, 6))
-        tombol_waitlist = ctk.CTkFrame(panel_waitlist, fg_color="transparent")
-        tombol_waitlist.pack(fill="x", padx=8, pady=4)
-        ctk.CTkButton(
-            tombol_waitlist, text="Proses Waitlist",
-            command=self.proses_waitlist
-        ).pack(side="left", expand=True, fill="x", padx=(0, 4))
-        ctk.CTkButton(
-            tombol_waitlist, text="Muat ulang",
-            command=self.perbarui_antrean
-        ).pack(side="left", expand=True, fill="x", padx=(4, 0))
-        self.kotak_waitlist = self.buat_kotak_teks(panel_waitlist)
-
-    def buat_tab_penyerahan(self):
-        self.tab_penyerahan.grid_columnconfigure(0, weight=1)
-        self.tab_penyerahan.grid_columnconfigure(1, weight=1)
-        self.tab_penyerahan.grid_rowconfigure(0, weight=1)
-
-        form = ctk.CTkFrame(self.tab_penyerahan)
-        form.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
-        ctk.CTkLabel(
-            form, text="Buat penyerahan",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(10, 4))
-        self.reservasi_penyerahan = ctk.CTkComboBox(form, values=[""])
-        self.reservasi_penyerahan.pack(fill="x", padx=10, pady=5)
-        self.prioritas_penyerahan = ctk.CTkComboBox(
-            form, values=["Ikuti Reservasi"] + PRIORITAS_TERSEDIA
-        )
-        self.prioritas_penyerahan.set("Ikuti Reservasi")
-        self.prioritas_penyerahan.pack(fill="x", padx=10, pady=5)
-        ctk.CTkButton(
-            form, text="Buat penyerahan", command=self.buat_penyerahan
-        ).pack(fill="x", padx=10, pady=5)
-
-        ctk.CTkLabel(
-            form, text="Kelola penyerahan & prioritas",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(18, 4))
-        self.penyerahan_terpilih = ctk.CTkComboBox(form, values=[""])
-        self.penyerahan_terpilih.pack(fill="x", padx=10, pady=5)
-        self.equipment_penyerahan = ctk.CTkComboBox(form, values=[""])
-        self.equipment_penyerahan.pack(fill="x", padx=10, pady=5)
-        self.quantity_penyerahan = ctk.CTkEntry(
-            form, placeholder_text="Quantity"
-        )
-        self.quantity_penyerahan.pack(fill="x", padx=10, pady=5)
-        ctk.CTkButton(
-            form, text="Tambah equipment", command=self.tambah_detail_penyerahan
-        ).pack(fill="x", padx=10, pady=5)
-
-        self.prioritas_ubah_penyerahan = ctk.CTkComboBox(
-            form, values=PRIORITAS_TERSEDIA
-        )
-        self.prioritas_ubah_penyerahan.set("Tinggi")
-        self.prioritas_ubah_penyerahan.pack(fill="x", padx=10, pady=(14, 5))
-        ctk.CTkButton(
-            form, text="Ubah prioritas penyerahan",
-            command=self.ubah_prioritas_penyerahan
-        ).pack(fill="x", padx=10, pady=5)
-        ctk.CTkButton(
-            form, text="Proses Penyerahan Teratas",
-            command=self.proses_penyerahan_berikutnya
-        ).pack(fill="x", padx=10, pady=5)
-
-        daftar = ctk.CTkFrame(self.tab_penyerahan)
-        daftar.grid(row=0, column=1, sticky="nsew", padx=8, pady=8)
-        ctk.CTkLabel(
-            daftar, text="Antrean Prioritas & Daftar Penyerahan",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(8, 2))
-        ctk.CTkButton(
-            daftar, text="Muat ulang", command=self.perbarui_penyerahan
-        ).pack(fill="x", padx=8, pady=5)
-        self.kotak_penyerahan = self.buat_kotak_teks(daftar)
-
-    def perbarui_semua(self):
-        self.perbarui_event()
-        self.perbarui_equipment()
-        self.perbarui_reservasi()
-        self.perbarui_antrean()
-        self.perbarui_penyerahan()
-
-    def perbarui_event(self):
-        daftar = self.event_service.list_event(False)
-        baris = []
-        pilihan = []
-        for event in daftar:
-            pilihan.append(f"{event.event_id} - {event.nama}")
-            baris.append(
-                f"{event.event_id} | {event.nama} | {event.status} | "
-                f"{event.start_date.strftime('%d-%m-%Y')} sampai "
-                f"{event.end_date.strftime('%d-%m-%Y')}"
-            )
-        if len(pilihan) == 0:
-            pilihan = [""]
-        self.event_terpilih.configure(values=pilihan)
-        self.event_terpilih.set(pilihan[0])
-        self.event_reservasi.configure(values=pilihan)
-        self.event_reservasi.set(pilihan[0])
-        self.isi_kotak_teks(self.kotak_event, "\n".join(baris))
-
-    def perbarui_equipment(self):
-        daftar = self.gudang_service.list_equipment(False)
-        pilihan = []
-        baris = []
-        for equipment in daftar:
-            pilihan.append(f"{equipment.equipment_id} - {equipment.nama}")
-            stok = self.gudang_service.stok_equipment(equipment)
-            baris.append(
-                f"{equipment.equipment_id} | {equipment.nama} | "
-                f"{equipment.get_kategori()} | {equipment.status} | stok {stok}"
-            )
-        if len(pilihan) == 0:
-            pilihan = [""]
-        self.equipment_terpilih.configure(values=pilihan)
-        self.equipment_terpilih.set(pilihan[0])
-        self.equipment_reservasi.configure(values=pilihan)
-        self.equipment_reservasi.set(pilihan[0])
-        self.equipment_penyerahan.configure(values=pilihan)
-        self.equipment_penyerahan.set(pilihan[0])
-        self.isi_kotak_teks(self.kotak_equipment, "\n".join(baris))
-
-    def perbarui_reservasi(self):
-        daftar = self.reservasi_service.list_reservasi(False)
-        pilihan = []
-        baris = []
-        for reservasi in daftar:
-            pilihan.append(
-                f"{reservasi.reservasi_id} - {reservasi.event.nama}"
-            )
-            baris.append(
-                f"{reservasi.reservasi_id} | {reservasi.event.nama} | "
-                f"Prioritas: {reservasi.prioritas} | {reservasi.status}"
-            )
-            for detail in reservasi.daftar_detail:
-                baris.append(
-                    f"  {detail.equipment.nama} - {detail.quantity}"
+    def _seed_data_awal(self):
+        loaded = self.services["storage"].muat_equipment()
+        if loaded:
+            for eq in loaded:
+                self.services["gudang"].tambah_equipment(eq)
+                self.services["ids"]["eq"] = max(
+                    self.services["ids"]["eq"], eq.equipment_id + 1
                 )
-        if len(pilihan) == 0:
-            pilihan = [""]
-        self.reservasi_terpilih.configure(values=pilihan)
-        self.reservasi_terpilih.set(pilihan[0])
-        self.reservasi_penyerahan.configure(values=pilihan)
-        self.reservasi_penyerahan.set(pilihan[0])
-        self.isi_kotak_teks(self.kotak_reservasi, "\n".join(baris))
-
-    def format_daftar_antrean(self, daftar, pesan_kosong):
-        if len(daftar) == 0:
-            return pesan_kosong
-        baris = []
-        for indeks, reservasi in enumerate(daftar, start=1):
-            nama_event = (
-                reservasi.event.nama if reservasi.event is not None else "-"
-            )
-            mulai = (
-                reservasi.event.start_date.strftime("%d-%m-%Y")
-                if reservasi.event is not None else "-"
-            )
-            pengajuan = reservasi.tanggal_reservasi.strftime("%d-%m-%Y %H:%M")
-            baris.append(
-                f"#{indeks} [{reservasi.prioritas}] | {reservasi.reservasi_id} | "
-                f"{nama_event} | Mulai: {mulai} | Pengajuan: {pengajuan} | "
-                f"{reservasi.status}"
-            )
-            for detail in reservasi.daftar_detail:
-                baris.append(f"   - {detail.equipment.nama} x {detail.quantity}")
-        return "\n".join(baris)
-
-    def perbarui_antrean(self):
-        daftar_pending = self.reservasi_service.lihat_antrean_prioritas(False)
-        daftar_waitlist = self.reservasi_service.lihat_waitlist(False)
-        self.isi_kotak_teks(
-            self.kotak_antrean,
-            self.format_daftar_antrean(daftar_pending, "Antrean prioritas kosong")
-        )
-        self.isi_kotak_teks(
-            self.kotak_waitlist,
-            self.format_daftar_antrean(daftar_waitlist, "Waitlist kosong")
-        )
-
-    def perbarui_penyerahan(self):
-        antrean = self.penyerahan_service.lihat_antrean_penyerahan(False)
-        semua = self.penyerahan_service.list_penyerahan(False)
-        pilihan = [
-            f"{p.penyerahan_id} - {p.reservasi.reservasi_id}" for p in semua
-        ] or [""]
-        self.penyerahan_terpilih.configure(values=pilihan)
-        self.penyerahan_terpilih.set(pilihan[0])
-        baris = ["=== Antrean Prioritas Penyerahan ==="]
-        if len(antrean) == 0:
-            baris.append("Antrean penyerahan kosong")
         else:
-            for indeks, p in enumerate(antrean, start=1):
-                nama_event = (
-                    p.reservasi.event.nama
-                    if p.reservasi is not None and p.reservasi.event is not None
-                    else "-"
-                )
-                baris.append(
-                    f"#{indeks} [{p.prioritas}] | {p.penyerahan_id} | "
-                    f"{p.reservasi.reservasi_id} ({nama_event}) | "
-                    f"{p.status or 'Menunggu'}"
-                )
-        baris.append("\n=== Semua Penyerahan ===")
-        for p in semua:
-            baris.append(
-                f"{p.penyerahan_id} | {p.reservasi.reservasi_id} | "
-                f"Prioritas: {p.prioritas} | {p.status or 'Menunggu'}"
-            )
-            for detail in p.list_equipment:
-                baris.append(f"   - {detail.equipment.nama} x {detail.quantity}")
-        self.isi_kotak_teks(self.kotak_penyerahan, "\n".join(baris))
+            for eq in [
+                Equipment(1, "Mic Wireless", stok_total=5, status="Active", bobot=3),
+                Equipment(2, "Proyektor 4K", stok_total=3, status="Active", bobot=5),
+                Equipment(3, "Kursi Lipat", stok_total=50, status="Active", bobot=1),
+                Equipment(
+                    4, "Speaker Portable", stok_total=2, status="Maintenance", bobot=4
+                ),
+            ]:
+                self.services["gudang"].tambah_equipment(eq)
+            self.services["ids"]["eq"] = 5
 
-    def buat_event(self):
-        nim = self.nim_pj.get().strip()
-        nama_pj = self.nama_pj.get().strip()
-        prodi_pj = self.prodi_pj.get().strip()
-        fakultas_pj = self.fakultas_pj.get().strip()
-        nama = self.nama_event.get().strip()
-        deskripsi = self.deskripsi_event.get().strip()
-        prodi = self.prodi_event.get().strip()
-        lokasi = self.lokasi_event.get().strip()
-        mulai = validasi_tanggal(self.mulai_event.get().strip())
-        selesai = validasi_tanggal(self.selesai_event.get().strip())
-        if not all([nim, nama_pj, prodi_pj, fakultas_pj, nama, prodi, lokasi]):
-            messagebox.showerror("Data belum lengkap", "Isi semua data event dan penanggung jawab")
-            return
-        if mulai is None or selesai is None:
-            messagebox.showerror("Tanggal tidak valid", "Gunakan format dd-mm-yyyy")
-            return
-        nomor = 1
-        event_id = generate_id("EVT", nomor)
-        while self.event_service.cari_event(event_id) is not None:
-            nomor += 1
-            event_id = generate_id("EVT", nomor)
-        penanggung_jawab = PenanggungJawab(
-            nim, nama_pj, prodi_pj, fakultas_pj
+        ev = Event(
+            event_id=1,
+            nama="Seminar Nasional TI",
+            deskripsi="Seminar teknologi tahunan",
+            prodi="Informatika",
+            lokasi="Auditorium",
+            start_date=datetime(2026, 12, 25),
+            end_date=datetime(2026, 12, 25),
+            bobot_prioritas=10,
+            status="Draft",
         )
-        try:
-            self.event_service.buat_event(
-                event_id, nama, deskripsi, prodi, lokasi, mulai, selesai,
-                penanggung_jawab
-            )
-            self.perbarui_semua()
-            messagebox.showinfo("Berhasil", "Event berhasil disimpan")
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal menyimpan event", str(kesalahan))
+        self.services["events"].append(ev)
+        self.services["ids"]["ev"] = 2
 
-    def hapus_event(self):
-        event_id = self.event_terpilih.get().split(" - ", 1)[0]
-        if not event_id:
-            messagebox.showerror("Data tidak ditemukan", "Pilih event terlebih dahulu")
-            return
-        try:
-            self.event_service.hapus_event(event_id)
-            self.perbarui_semua()
-            messagebox.showinfo("Berhasil", "Event berhasil dihapus")
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal menghapus event", str(kesalahan))
+    def _clear_view(self):
+        if self.current_view is not None:
+            self.current_view.destroy()
+            self.current_view = None
 
-    def tambah_equipment(self):
-        nama = self.nama_equipment.get().strip()
-        deskripsi = self.deskripsi_equipment.get().strip()
-        kategori = self.kategori_equipment.get()
-        nilai_khusus = self.detail_equipment.get().strip()
-        try:
-            stok = int(self.stok_awal.get())
-            if not nama:
-                raise ValueError("Nama equipment harus diisi")
-            nomor = 1
-            equipment_id = generate_id("EQP", nomor)
-            while self.gudang_service.cari_equipment_id(equipment_id) is not None:
-                nomor += 1
-                equipment_id = generate_id("EQP", nomor)
-            if kategori == "Audio":
-                equipment = AudioEquipment(
-                    equipment_id, nama, deskripsi, nilai_khusus
-                )
-            elif kategori == "Visual":
-                equipment = VisualEquipment(
-                    equipment_id, nama, deskripsi, nilai_khusus
-                )
-            elif kategori == "Furniture":
-                equipment = Furniture(
-                    equipment_id, nama, deskripsi, nilai_khusus
-                )
-            else:
-                equipment = Equipment(equipment_id, nama, deskripsi)
-            self.gudang_service.tambah_equipment(equipment, stok)
-            self.perbarui_semua()
-            messagebox.showinfo("Berhasil", "Equipment berhasil disimpan")
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal menyimpan equipment", str(kesalahan))
-
-    def cari_equipment(self):
-        kata_kunci = self.cari_equipment_entry.get().strip()
-        daftar = self.gudang_service.cari_equipment(kata_kunci)
-        baris = []
-        for equipment in daftar:
-            stok = self.gudang_service.stok_equipment(equipment)
-            baris.append(
-                f"{equipment.equipment_id} | {equipment.nama} | "
-                f"{equipment.get_kategori()} | {equipment.status} | stok {stok}"
-            )
-        self.isi_kotak_teks(self.kotak_equipment, "\n".join(baris))
-
-    def ubah_stok(self):
-        equipment_id = self.equipment_terpilih.get().split(" - ", 1)[0]
-        equipment = self.gudang_service.cari_equipment_id(equipment_id)
-        if equipment is None:
-            messagebox.showerror("Data tidak ditemukan", "Pilih equipment terlebih dahulu")
-            return
-        try:
-            jumlah = int(self.perubahan_stok.get())
-            self.gudang_service.update_stok(equipment, jumlah)
-            self.perbarui_semua()
-            messagebox.showinfo("Berhasil", "Stok berhasil diperbarui")
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal mengubah stok", str(kesalahan))
-
-    def buat_reservasi(self):
-        event_id = self.event_reservasi.get().split(" - ", 1)[0]
-        event = self.event_service.cari_event(event_id)
-        if event is None:
-            messagebox.showerror("Data tidak ditemukan", "Pilih event terlebih dahulu")
-            return
-        nomor = 1
-        reservasi_id = generate_id("RSV", nomor)
-        while self.reservasi_service.cari_reservasi(reservasi_id) is not None:
-            nomor += 1
-            reservasi_id = generate_id("RSV", nomor)
-        try:
-            self.reservasi_service.buat_reservasi(
-                reservasi_id, event, datetime.now(),
-                prioritas=self.prioritas_reservasi.get()
-            )
-            self.perbarui_semua()
-            messagebox.showinfo(
-                "Berhasil", f"Reservasi berhasil dibuat dengan ID {reservasi_id}"
-            )
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal membuat reservasi", str(kesalahan))
-
-    def tambah_detail(self):
-        reservasi_id = self.reservasi_terpilih.get().split(" - ", 1)[0]
-        equipment_id = self.equipment_reservasi.get().split(" - ", 1)[0]
-        reservasi = self.reservasi_service.cari_reservasi(reservasi_id)
-        equipment = self.gudang_service.cari_equipment_id(equipment_id)
-        if reservasi is None or equipment is None:
-            messagebox.showerror(
-                "Data tidak ditemukan", "Pilih reservasi dan equipment"
-            )
-            return
-        try:
-            quantity = int(self.quantity_reservasi.get())
-            self.reservasi_service.tambah_detail(
-                reservasi_id, equipment, quantity
-            )
-            self.perbarui_semua()
-            messagebox.showinfo("Berhasil", "Equipment ditambahkan ke reservasi")
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal menambah detail", str(kesalahan))
-
-    def ubah_status_reservasi(self):
-        reservasi_id = self.reservasi_terpilih.get().split(" - ", 1)[0]
-        if not reservasi_id:
-            messagebox.showerror(
-                "Data tidak ditemukan", "Pilih reservasi terlebih dahulu"
-            )
-            return
-        try:
-            self.reservasi_service.ubah_status(
-                reservasi_id, self.status_reservasi.get()
-            )
-            self.perbarui_semua()
-            messagebox.showinfo("Berhasil", "Status reservasi diperbarui")
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal mengubah status", str(kesalahan))
-
-    def ajukan_persetujuan_reservasi(self):
-        reservasi_id = self.reservasi_terpilih.get().split(" - ", 1)[0]
-        if not reservasi_id:
-            messagebox.showerror(
-                "Data tidak ditemukan", "Pilih reservasi terlebih dahulu"
-            )
-            return
-        try:
-            reservasi = self.reservasi_service.ajukan_persetujuan(reservasi_id)
-            self.perbarui_semua()
-            messagebox.showinfo(
-                "Berhasil",
-                f"Reservasi {reservasi.reservasi_id} berstatus {reservasi.status}"
-            )
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal memproses reservasi", str(kesalahan))
-
-    def proses_antrean_berikutnya(self):
-        try:
-            reservasi = self.reservasi_service.proses_antrean_berikutnya()
-            self.perbarui_semua()
-            messagebox.showinfo(
-                "Antrean Diproses",
-                f"Reservasi {reservasi.reservasi_id} diproses -> {reservasi.status}"
-            )
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal memproses antrean", str(kesalahan))
-
-    def proses_semua_antrean(self):
-        try:
-            hasil = self.reservasi_service.proses_semua_antrean()
-            self.perbarui_semua()
-            if len(hasil) == 0:
-                messagebox.showinfo("Info", "Antrean prioritas kosong")
-                return
-            ringkasan = "\n".join(
-                f"{r.reservasi_id} -> {r.status}" for r in hasil
-            )
-            messagebox.showinfo("Antrean Diproses", ringkasan)
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal memproses antrean", str(kesalahan))
-
-    def proses_waitlist(self):
-        try:
-            dipromosikan = self.reservasi_service.proses_waitlist()
-            self.perbarui_semua()
-            if len(dipromosikan) == 0:
-                messagebox.showinfo(
-                    "Info", "Tidak ada waitlist yang dapat dipromosikan"
-                )
-                return
-            ringkasan = "\n".join(
-                f"{r.reservasi_id} -> {r.status}" for r in dipromosikan
-            )
-            messagebox.showinfo("Waitlist Dipromosikan", ringkasan)
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal memproses waitlist", str(kesalahan))
-
-    def ubah_prioritas_reservasi(self):
-        reservasi_id = self.reservasi_terpilih.get().split(" - ", 1)[0]
-        if not reservasi_id:
-            messagebox.showerror(
-                "Data tidak ditemukan", "Pilih reservasi terlebih dahulu"
-            )
-            return
-        try:
-            reservasi = self.reservasi_service.ubah_prioritas(
-                reservasi_id, self.ubah_prioritas_combo.get()
-            )
-            self.perbarui_semua()
-            messagebox.showinfo(
-                "Berhasil",
-                f"Prioritas {reservasi.reservasi_id} diubah menjadi {reservasi.prioritas}"
-            )
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal mengubah prioritas", str(kesalahan))
-
-    def buat_penyerahan(self):
-        reservasi_id = self.reservasi_penyerahan.get().split(" - ", 1)[0]
-        reservasi = self.reservasi_service.cari_reservasi(reservasi_id)
-        if reservasi is None:
-            messagebox.showerror("Data tidak ditemukan", "Pilih reservasi terlebih dahulu")
-            return
-        pilihan_prioritas = self.prioritas_penyerahan.get()
-        prioritas = (
-            None if pilihan_prioritas == "Ikuti Reservasi" else pilihan_prioritas
+    def show_auth(self):
+        self._clear_view()
+        self.current_view = AuthView(
+            self,
+            auth_service=self.auth_service,
+            on_login_success=self.show_dashboard,
         )
-        nomor = 1
-        penyerahan_id = generate_id("PNY", nomor)
-        while self.penyerahan_service.cari_penyerahan(penyerahan_id) is not None:
-            nomor += 1
-            penyerahan_id = generate_id("PNY", nomor)
-        try:
-            penyerahan = self.penyerahan_service.buat_penyerahan(
-                penyerahan_id, reservasi, datetime.now(), prioritas=prioritas
-            )
-            self.perbarui_semua()
-            messagebox.showinfo(
-                "Berhasil",
-                f"Penyerahan {penyerahan.penyerahan_id} dibuat (Prioritas: {penyerahan.prioritas})"
-            )
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal membuat penyerahan", str(kesalahan))
+        self.current_view.pack(fill="both", expand=True)
 
-    def tambah_detail_penyerahan(self):
-        penyerahan_id = self.penyerahan_terpilih.get().split(" - ", 1)[0]
-        equipment_id = self.equipment_penyerahan.get().split(" - ", 1)[0]
-        penyerahan = self.penyerahan_service.cari_penyerahan(penyerahan_id)
-        equipment = self.gudang_service.cari_equipment_id(equipment_id)
-        if penyerahan is None or equipment is None:
-            messagebox.showerror(
-                "Data tidak ditemukan", "Pilih penyerahan dan equipment"
-            )
-            return
-        try:
-            quantity = int(self.quantity_penyerahan.get())
-            self.penyerahan_service.tambah_detail(
-                penyerahan_id, equipment, quantity
-            )
-            self.perbarui_semua()
-            messagebox.showinfo("Berhasil", "Equipment ditambahkan ke penyerahan")
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal menambah equipment", str(kesalahan))
-
-    def ubah_prioritas_penyerahan(self):
-        penyerahan_id = self.penyerahan_terpilih.get().split(" - ", 1)[0]
-        if not penyerahan_id:
-            messagebox.showerror(
-                "Data tidak ditemukan", "Pilih penyerahan terlebih dahulu"
-            )
-            return
-        try:
-            penyerahan = self.penyerahan_service.ubah_prioritas(
-                penyerahan_id, self.prioritas_ubah_penyerahan.get()
-            )
-            self.perbarui_semua()
-            messagebox.showinfo(
-                "Berhasil",
-                f"Prioritas {penyerahan.penyerahan_id} diubah menjadi {penyerahan.prioritas}"
-            )
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal mengubah prioritas", str(kesalahan))
-
-    def proses_penyerahan_berikutnya(self):
-        try:
-            penyerahan = self.penyerahan_service.proses_penyerahan_berikutnya()
-            self.perbarui_semua()
-            messagebox.showinfo(
-                "Penyerahan Diproses",
-                f"Penyerahan {penyerahan.penyerahan_id} diproses -> {penyerahan.status}"
-            )
-        except (ValueError, OSError) as kesalahan:
-            messagebox.showerror("Gagal memproses penyerahan", str(kesalahan))
+    def show_dashboard(self, user):
+        self._clear_view()
+        self.current_view = DashboardView(
+            self,
+            current_user=user,
+            on_logout=self.show_auth,
+            services=self.services,
+        )
+        self.current_view.pack(fill="both", expand=True)
 
 
 def jalankan_gui():
-    aplikasi = AplikasiEventEquipment()
-    aplikasi.mainloop()
+    app = MainApp()
+    app.mainloop()
+
+
+if __name__ == "__main__":
+    jalankan_gui()
